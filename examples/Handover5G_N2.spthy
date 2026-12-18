@@ -1,0 +1,1361 @@
+theory Handover5G_N2
+
+begin
+
+builtins:
+  asymmetric-encryption, symmetric-encryption, multiset
+
+functions:
+  KDF/2
+
+rule send_secure:
+  [ SndS(~cid,A,B,m) ]
+-->
+  [ Sec(~cid,A,B,m) ]
+
+rule receive_secure:
+  [ Sec(~cid,A,B,m) ]
+-->
+  [ RcvS(~cid,A,B,m) ]
+
+rule secureChannel_compromised_in:
+  [ In(<~cid,A,B,x>) ]
+--[ Rev(A,'secureChannel')
+  , Rev(B,'secureChannel')
+  , Injected(x)
+  ]->
+  [ Sec(~cid,A,B,x) ]
+
+rule secureChannel_compromised_out:
+  [ Sec(~cid,A,B,m) ]
+--[ Rev(B,'secureChannel')
+  , Rev(A,'secureChannel')
+  ]->
+  [ Out(<~cid,m>) ]
+
+rule init_CN:
+  [ Fr(~CN_ID) ]
+--[ CoreNetwork(~CN_ID) ]->
+  [ !CN(~CN_ID)
+  , Out(~CN_ID) ]
+
+rule init_HN:
+  [ Fr(~sk_HN)
+  , Fr(~HN_ID) ]
+--[ HomeNetwork(~HN_ID)
+  , SKHN(~sk_HN)
+  ]->
+  [ !HSS(~HN_ID, ~sk_HN)
+  , !Pk(~HN_ID, pk(~sk_HN))
+  , Out(<~HN_ID, pk(~sk_HN)>) ]
+
+rule init_RAN:
+  [ Fr(~RAN_ID) ]
+--[ RadioAccessNetwork(~RAN_ID) ]->
+  [ !NG_RAN(~RAN_ID)
+  , Out(~RAN_ID) ]
+
+rule create_UE:
+  [ Fr(~SUPI)
+  , Fr(~PEI)
+  , !CN(~CN_ID) ]
+--[ UserEquipment(~SUPI) ]->
+  [ !UE(~SUPI, ~PEI, ~CN_ID) ]
+
+rule init_UE:
+  let
+    K_AMF = KDF(~K_SEAF, ~SUPI)
+    K_gNB = KDF(K_AMF, 'MAX_NAS_COUNT')
+    NH = KDF(K_AMF, K_gNB)
+    NCC = '0'
+  in
+  [ !UE(~SUPI, ~PEI, ~CN_ID)
+  , !CN(~CN_ID)
+  , !HSS(~HN_ID, ~sk_HN)
+  , !NG_RAN(~SRAN_ID)
+  , !NG_RAN(~TRAN_ID)
+  , Fr(~K_SEAF)
+  , Fr(~GUTI_5G)
+  , Fr(~PDU_SESSION_ID) ]
+--[ Subscribe(~SUPI, ~SRAN_ID)
+  , HomeNet(~SUPI, ~HN_ID)
+  , CreateValues(<~SUPI, ~K_SEAF, K_AMF>)
+  , CreatePDUSession(~PDU_SESSION_ID, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  , KeyDerived(<'K_AMF', K_AMF>, ~K_SEAF, K_AMF, ~SUPI)
+  , KeyDerived(<'K_gNB', K_gNB>, ~K_SEAF, K_AMF, ~SUPI)
+  , Init('K_SEAF', ~K_SEAF)
+  , Init('K_AMF', K_AMF)
+  , Init('SUPI', ~SUPI)
+  , GUTI(~GUTI_5G)
+  , HN(~HN_ID)
+  , SEAF(~K_SEAF)
+  , SUPI(~SUPI)
+  , PDU(~PDU_SESSION_ID)
+  ]->
+  [ !Ltk_sym(~SUPI, ~CN_ID, <'K_SEAF', ~K_SEAF>)
+  , Session_key(~SUPI, ~CN_ID, <'K_AMF', K_AMF>)
+  , Session_key(~SUPI, ~SRAN_ID, <'K_gNB', K_gNB>)
+  , Intermediate_key(~SUPI, ~SRAN_ID, ~CN_ID, <'NH', NH>)
+  , PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , St_1_SRAN(~SRAN_ID, K_gNB, ~PDU_SESSION_ID, ~TRAN_ID)
+  , St_1_UE(~SUPI, ~GUTI_5G, ~K_SEAF, ~K_SEAF, K_AMF, K_gNB, K_gNB, NCC, ~SRAN_ID, ~CN_ID, ~HN_ID)
+  , St_1_CN(~CN_ID, ~K_SEAF, K_AMF, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID, NH, NCC, ~HN_ID) ]
+
+rule connect_networks_N2:
+  [ !NG_RAN(~RAN_ID)
+  , !CN(~CN_ID)
+  , Fr(~cid_N2) ]
+--[ OnlyOnce(~RAN_ID, ~CN_ID)
+  , CID(~cid_N2)
+  ]->
+  [ !N2(~cid_N2, ~RAN_ID, ~CN_ID) ]
+
+rule reveal_sk_HN:
+	[ !HSS(~HN_ID, ~sk_HN) ]
+--[ Rev(~HN_ID, <'SK_HN', ~sk_HN>) ]->
+	[ Out(~sk_HN) ]
+
+rule reveal_supi:
+  [ !Ltk_sym(~SUPI, ~CN_ID, <'K_SEAF', ~K_SEAF>) ]
+--[ Rev(~SUPI, <'SUPI', ~SUPI>)
+  , Rev(~CN_ID, <'SUPI', ~SUPI>)
+  ]->
+  [ Out(~SUPI) ]
+
+rule reveal_ltk_k_seaf:
+  [ !Ltk_sym(~SUPI, ~CN_ID, <'K_SEAF', ~K_SEAF>) ]
+--[ Rev(~SUPI, <'K_SEAF', ~K_SEAF>)
+  , Rev(~CN_ID, <'K_SEAF', ~K_SEAF>)
+  ]->
+  [ Out(~K_SEAF) ]
+
+rule reveal_session_key_k_amf:
+  [ Session_key(~SUPI, ~CN_ID, <'K_AMF', K_AMF>) ]
+--[ Rev(~SUPI, <'K_AMF', K_AMF>)
+  , Rev(~CN_ID, <'K_AMF', K_AMF>)
+  ]->
+  [ Out(K_AMF) ]
+
+rule reveal_session_key_k_gnb:
+  [ Session_key(~SUPI, ~RAN_ID, <'K_gNB', K_gNB>) ]
+--[ Rev(~SUPI, <'K_gNB', K_gNB>)
+  , Rev(~RAN_ID, <'K_gNB', K_gNB>)
+  ]->
+  [ Out(K_gNB) ]
+
+rule reveal_intermediate_key_nh:
+  [ Intermediate_key(~SUPI, ~RAN_ID, ~CN_ID, <'NH', NH>) ]
+--[ Rev(~SUPI, <'NH', NH>)
+  , Rev(~RAN_ID, <'NH', NH>)
+  , Rev(~CN_ID, <'NH', NH>)
+  ]->
+  [ Out(NH) ]
+
+rule sran_snd_ho_req:
+  let
+    S2TTC = <'SRAN', ~SRAN_ID>
+    msgOut = <'ho_req', ~TRAN_ID, S2TTC, ~PDU_SESSION_ID>
+  in
+  [ St_1_SRAN(~SRAN_ID, K_gNB, ~PDU_SESSION_ID, ~TRAN_ID)
+  , !N2(~cid_N2, ~SRAN_ID, ~CN_ID) ]
+-->
+  [ St_2_SRAN(~SRAN_ID, K_gNB, ~TRAN_ID, ~PDU_SESSION_ID)
+  , SndS(~cid_N2, ~SRAN_ID, ~CN_ID, msgOut) ]
+
+rule cn_fwd_ho_req_hkd_old_kamf:
+  let
+    NH_fresh = KDF(K_AMF, NH)
+    K_gNB_star = KDF(NH_fresh, ~TRAN_ID)
+    K_AMF_change_flag = '0'
+    NASC = <'NASC', K_AMF_change_flag>
+    S2TTC = <'SRAN', ~SRAN_ID>
+    msgIn = <'ho_req', ~TRAN_ID, S2TTC, ~PDU_SESSION_ID_SRAN>
+    msgOut = <'ho_req', NH_fresh, NCC+'1', NASC, S2TTC, ~PDU_SESSION_ID_SRAN>
+  in
+  [ St_1_CN(~CN_ID, ~K_SEAF, K_AMF, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2_SRAN, ~SRAN_ID, ~CN_ID)
+  , !N2(~cid_N2_TRAN, ~TRAN_ID, ~CN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , Fr(~PDU_SESSION_ID_TRAN)
+  , RcvS(~cid_N2_SRAN, ~SRAN_ID, ~CN_ID, msgIn)
+  , In(NCC) ]
+--[
+    SessionHandover(<~SRAN_ID, ~TRAN_ID>, K_AMF, K_AMF, K_gNB_star)
+  , NoRekeyingCN(K_AMF, K_gNB_star)
+  , Running(~CN_ID, ~SUPI, <'UE','CN',<'K_AMF',K_AMF>>)
+  , UsePDUSession(~PDU_SESSION_ID_SRAN, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  , CreatePDUSession(~PDU_SESSION_ID_TRAN, <~CN_ID, ~SUPI, ~TRAN_ID>)
+  , PDU(~PDU_SESSION_ID_TRAN)
+  ]->
+  [ St_2_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, NASC, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH_fresh, NCC+'1', ~HN_ID)
+  , Intermediate_key(~SUPI, ~TRAN_ID, ~CN_ID, <'NH', NH_fresh>)
+  , Session_key(~SUPI, ~TRAN_ID, <'K_gNB', K_gNB_star>)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , PDU_Session(~PDU_SESSION_ID_TRAN, ~CN_ID, ~SUPI, ~TRAN_ID)
+  , SndS(~cid_N2_TRAN, ~CN_ID, ~TRAN_ID, msgOut) ]
+
+rule cn_fwd_ho_req_hkd_new_kamf:
+  let
+    K_AMF_new = KDF(K_AMF, '0x01')
+    K_gNB_new = KDF(K_AMF_new, 'MAX_NAS_COUNT')
+    NH_fresh = KDF(K_AMF_new, K_gNB_new)
+    K_gNB_star = KDF(K_gNB_new, ~TRAN_ID)
+    K_AMF_change_flag = '1'
+    NASC = <'NASC', K_AMF_change_flag>
+    S2TTC = <'SRAN', ~SRAN_ID>
+    msgIn = <'ho_req', ~TRAN_ID, S2TTC, ~PDU_SESSION_ID_SRAN>
+    msgOut = <'ho_req', K_gNB_new, '0', NASC, S2TTC, ~PDU_SESSION_ID_SRAN>
+  in
+  [ St_1_CN(~CN_ID, ~K_SEAF, K_AMF, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, NH, NCC, ~HN_ID)
+  , !UE(~SUPI, ~PEI, ~CN_ID)
+  , !N2(~cid_N2_SRAN, ~SRAN_ID, ~CN_ID)
+  , !N2(~cid_N2_TRAN, ~TRAN_ID, ~CN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , Fr(~PDU_SESSION_ID_TRAN)
+  , RcvS(~cid_N2_SRAN, ~SRAN_ID, ~CN_ID, msgIn)
+  , In(NCC) ]
+--[
+    SessionHandover(<~SRAN_ID, ~TRAN_ID>, K_AMF, K_AMF_new, K_gNB_star)
+  , RekeyingCN(K_AMF_new, K_gNB_star)
+  , KeyDerived(<'K_AMF', K_AMF_new>, ~K_SEAF, K_AMF, ~SUPI)
+  , Running(~CN_ID, ~SUPI, <'UE','CN',<'K_AMF',K_AMF_new>>)
+  , UsePDUSession(~PDU_SESSION_ID_SRAN, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  , CreatePDUSession(~PDU_SESSION_ID_TRAN, <~CN_ID, ~SUPI, ~TRAN_ID>)
+  , CreateValues(<~SUPI, ~K_SEAF, K_AMF_new>)
+  ]->
+  [ St_2_CN(~CN_ID, ~K_SEAF, K_AMF_new, K_gNB_star, ~SRAN_ID, ~TRAN_ID, NASC, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH_fresh, '0', ~HN_ID)
+  , Intermediate_key(~SUPI, ~TRAN_ID, ~CN_ID, <'NH', NH_fresh>)
+  , Intermediate_key(~SUPI, ~TRAN_ID, ~CN_ID, <'NH', K_gNB_new>)
+  , Session_key(~SUPI, ~CN_ID, <'K_AMF', K_AMF_new>)
+  , Session_key(~SUPI, ~TRAN_ID, <'K_gNB', K_gNB_star>)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , PDU_Session(~PDU_SESSION_ID_TRAN, ~CN_ID, ~SUPI, ~TRAN_ID)
+  , SndS(~cid_N2_TRAN, ~CN_ID, ~TRAN_ID, msgOut) ]
+
+rule tran_rcv_ho_req_snd_ack:
+  let
+    K_gNB_star = KDF(NH, ~TRAN_ID)
+    NASC = <'NASC', K_AMF_change_flag>
+    T2STC = <'TRAN', ~TRAN_ID>
+    msgIn = <'ho_req', NH, NCC, NASC, S2TTC, ~PDU_SESSION_ID>
+    msgOut = <'ho_req_ack', NCC, NASC, T2STC, ~PDU_SESSION_ID>
+  in
+  [ PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~CN_ID, ~TRAN_ID, msgIn)
+  , In(K_AMF_change_flag)
+  , In(NCC) ]
+--[
+    Running(~TRAN_ID, ~SUPI, <'UE','TRAN',<'K_gNB_star',K_gNB_star>>)
+  , UsePDUSession(~PDU_SESSION_ID, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  ]->
+  [ St_1_TRAN(~TRAN_ID, K_gNB_star, ~SRAN_ID, ~PDU_SESSION_ID)
+  , PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , SndS(~cid_N2, ~TRAN_ID, ~CN_ID, msgOut) ]
+
+rule cn_rcv_ho_req_ack:
+  let
+    msgIn = <'ho_req_ack', NCC, NASC, T2STC, ~PDU_SESSION_ID_SRAN>
+  in
+  [ St_2_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, NASC, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~TRAN_ID, ~CN_ID, msgIn) ]
+--[
+    HandoverPreparationDone(K_AMF, K_gNB_star)
+  ]->
+  [ St_3_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, T2STC, NASC, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID) ]
+
+rule cn_snd_ho_cmd:
+  let
+    NASC = <'NASC', K_AMF_change_flag>
+    T2STC = <'TRAN', ~TRAN_ID>
+    msgOut = <'ho_cmd', NCC, NASC, T2STC, ~PDU_SESSION_ID_SRAN>
+  in
+  [ St_3_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, T2STC, NASC, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , !N2(~cid_N2, ~SRAN_ID, ~CN_ID)
+  , In(K_AMF_change_flag)
+  , In(NCC) ]
+--[
+    UsePDUSession(~PDU_SESSION_ID_SRAN, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  ]->
+  [ St_4_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , SndS(~cid_N2, ~CN_ID, ~SRAN_ID, msgOut) ]
+
+rule sran_fwd_ho_cmd_snd_uplink_ran_status_transfer:
+  let
+    NASC = <'NASC', K_AMF_change_flag>
+    UEC = <'TRAN', ~TRAN_ID>
+    msgIn = <'ho_cmd', NCC, NASC, T2STC, ~PDU_SESSION_ID>
+    msgOutUE = <'ho_cmd', NCC, NASC, UEC>
+    msgOutCN = <'uplink_ran_status_transfer'>
+  in
+  [ St_2_SRAN(~SRAN_ID, K_gNB, ~TRAN_ID, ~PDU_SESSION_ID)
+  , !N2(~cid_N2, ~SRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~CN_ID, ~SRAN_ID, msgIn)
+  , In(K_AMF_change_flag)
+  , In(NCC) ]
+-->
+  [ St_3_SRAN(~SRAN_ID, K_gNB)
+  , Out(senc(msgOutUE, K_gNB))
+  , SndS(~cid_N2, ~SRAN_ID, ~CN_ID, msgOutCN) ]
+
+rule ue_rcv_ho_cmd_old_kamf:
+  let
+    NH_fresh = KDF(K_AMF, KDF(K_AMF, NH))
+    K_gNB_star = KDF(NH_fresh, ~TRAN_ID)
+    K_AMF_change_flag = '0'
+    NASC = <'NASC', K_AMF_change_flag>
+    UEC = <'TRAN', ~TRAN_ID>
+    NCC_in = NCC+'1'
+    msgIn = <'ho_cmd', NCC_in, NASC, UEC>
+  in
+  [ St_1_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB, NH, NCC, ~SRAN_ID, ~CN_ID, ~HN_ID)
+  , !UE(~SUPI, ~PEI, ~CN_ID)
+  , In(senc(msgIn, K_gNB)) ]
+--[
+    NoRekeyingUE(K_AMF, K_gNB_star)
+  , KeyDerived(<'K_gNB_star', K_gNB_star>, ~K_SEAF, K_AMF, ~SUPI)
+  , Bind(<'K_gNB_star', K_gNB_star>, NH_fresh)
+  , Running(~SUPI, ~CN_ID, <'CN','UE',<'K_AMF',K_AMF>>)
+  , Commit(~SUPI, ~CN_ID, <'UE','CN',<'K_AMF',K_AMF>>)
+  , Running(~SUPI, ~TRAN_ID, <'TRAN','UE',<'K_gNB_star',K_gNB_star>>)
+  , Commit(~SUPI, ~TRAN_ID, <'UE','TRAN',<'K_gNB_star',K_gNB_star>>)
+  , Honest(~TRAN_ID)
+  , Honest(~SRAN_ID)
+  , Honest(~SUPI)
+  , Honest(~CN_ID)
+  , Secret(<'K_gNB', K_gNB>)
+  , GUTI(~GUTI_5G)
+  , HN(~HN_ID)
+  , SEAF(~K_SEAF)
+  , SUPI(~SUPI)
+  , UseValues(<~SUPI, ~K_SEAF, K_AMF>)
+  ]->
+  [ St_2_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH_fresh, NCC_in, ~TRAN_ID, ~CN_ID, ~HN_ID) ]
+
+rule ue_rcv_ho_cmd_new_kamf:
+  let
+    K_AMF_new = KDF(K_AMF, '0x01')
+    K_gNB_new = KDF(K_AMF_new, 'MAX_NAS_COUNT')
+    NH_fresh = KDF(K_AMF_new, K_gNB_new)
+    K_gNB_star = KDF(K_gNB_new, ~TRAN_ID)
+    K_AMF_change_flag = '1'
+    NASC = <'NASC', K_AMF_change_flag>
+    UEC = <'TRAN', ~TRAN_ID>
+    NCC_in = '0'
+    msgIn = <'ho_cmd', NCC_in, NASC, UEC>
+  in
+  [ St_1_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB, NH, NCC, ~SRAN_ID, ~CN_ID, ~HN_ID)
+  , !UE(~SUPI, ~PEI, ~CN_ID)
+  , In(senc(msgIn, K_gNB)) ]
+--[
+    RekeyingUE(K_AMF_new, K_gNB_star)
+  , KeyDerived(<'K_AMF', K_AMF_new>, ~K_SEAF, K_AMF, ~SUPI)
+  , KeyDerived(<'K_gNB_star', K_gNB_star>, ~K_SEAF, K_AMF_new, ~SUPI)
+  , Bind(<'K_gNB_star', K_gNB_star>, K_gNB_new)
+  , Running(~SUPI, ~CN_ID, <'CN','UE',<'K_AMF',K_AMF_new>>)
+  , Commit(~SUPI, ~CN_ID, <'UE','CN',<'K_AMF',K_AMF_new>>)
+  , Running(~SUPI, ~TRAN_ID, <'TRAN','UE',<'K_gNB_star',K_gNB_star>>)
+  , Commit(~SUPI, ~TRAN_ID, <'UE','TRAN',<'K_gNB_star',K_gNB_star>>)
+  , Honest(~TRAN_ID)
+  , Honest(~SRAN_ID)
+  , Honest(~SUPI)
+  , Honest(~CN_ID)
+  , Secret(<'K_gNB', K_gNB>)
+  , GUTI(~GUTI_5G)
+  , HN(~HN_ID)
+  , SEAF(~K_SEAF)
+  , SUPI(~SUPI)
+  , UseValues(<~SUPI, ~K_SEAF, K_AMF>)
+  ]->
+  [ St_2_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF_new, K_gNB_star, NH_fresh, NCC_in, ~TRAN_ID, ~CN_ID, ~HN_ID) ]
+
+rule cn_rcv_upnlink_ran_status_transfer_snd_downlink_ran_status_transfer:
+  let
+    msgIn = <'uplink_ran_status_transfer'>
+    msgOut = <'downlink_ran_status_transfer'>
+  in
+  [ St_4_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2_SRAN, ~SRAN_ID, ~CN_ID)
+  , !N2(~cid_N2_TRAN, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2_SRAN, ~SRAN_ID, ~CN_ID, msgIn) ]
+-->
+  [ St_5_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , SndS(~cid_N2_TRAN, ~CN_ID, ~TRAN_ID, msgOut) ]
+
+rule ue_snd_ho_confirm:
+  let
+    msgOut = <'handover_confirm'>
+  in
+  [ St_2_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID) ]
+-->
+  [ St_3_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , Out(senc(msgOut, K_gNB_star)) ]
+
+rule tran_rcv_ran_status_transfer_and_ho_confirm_snd_ho_notify:
+  let
+    msgInCN = <'downlink_ran_status_transfer'>
+    msgInUE = <'handover_confirm'>
+    msgOut = <'handover_notify'>
+  in
+  [ St_1_TRAN(~TRAN_ID, K_gNB_star, ~SRAN_ID, ~PDU_SESSION_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , RcvS(~cid_N2, ~CN_ID, ~TRAN_ID, msgInCN)
+  , In(senc(msgInUE, K_gNB_star)) ]
+--[
+    Commit(~TRAN_ID, ~SUPI, <'TRAN','UE',<'K_gNB_star',K_gNB_star>>)
+  , Honest(~TRAN_ID)
+  , Honest(~SRAN_ID)
+  , Honest(~SUPI)
+  , Honest(~CN_ID)
+  , UsePDUSession(~PDU_SESSION_ID, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  ]->
+  [ St_2_TRAN(~TRAN_ID, K_gNB_star, ~SRAN_ID)
+  , PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , SndS(~cid_N2, ~TRAN_ID, ~CN_ID, msgOut) ]
+
+rule cn_rcv_ho_notify:
+  let
+    msgIn = <'handover_notify'>
+  in
+  [ St_5_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~TRAN_ID, ~CN_ID, msgIn) ]
+--[
+    HandoverExecutionDone('1', K_AMF, K_gNB_star)
+  ]->
+  [ St_6_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID) ]
+
+rule ue_snd_registration_req:
+  let
+    msgOut = <'MRU', ~GUTI_5G>
+  in
+  [ St_3_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID) ]
+--[
+    GUTI_SND(~GUTI_5G)
+  ]->
+  [ St_4_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , Out(senc(msgOut, K_gNB_star)) ]
+
+rule tran_fwd_registration_req:
+  let
+    msgIn = <'MRU', GUTI_5G>
+    msgOut = <'MRU', GUTI_5G>
+  in
+  [ St_2_TRAN(~TRAN_ID, K_gNB_star, ~SRAN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , In(senc(msgIn, K_gNB_star)) ]
+--[
+    GUTI_RCV(GUTI_5G)
+  ]->
+  [ St_3_TRAN(~TRAN_ID, K_gNB_star, ~SRAN_ID)
+  , SndS(~cid_N2, ~TRAN_ID, ~CN_ID, msgOut) ]
+
+rule cn_rcv_registration_req_snd_registration_accept:
+  let
+    msgIn = <'MRU', GUTI_5G>
+    msgOut = <'registration_accept'>
+  in
+  [ St_6_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~TRAN_ID, ~CN_ID, msgIn) ]
+--[
+    GUTI_RCV(GUTI_5G)
+  ]->
+  [ St_7_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule cn_snd_identity_req_suci:
+  let
+    msgIn = <'MRU', GUTI_5G>
+    msgOut = <'identity_request', 'suci'>
+  in
+  [ St_6_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~TRAN_ID, ~CN_ID, msgIn) ]
+--[
+    IdentityRequestSUCI(K_AMF, K_gNB_star)
+  , GUTI_RCV(GUTI_5G)
+  ]->
+  [ St_6a_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule ue_rcv_identity_req_suci_snd_rsp:
+  let
+    SUCI = <aenc(<~SUPI, ~R>, pk_HN), ~HN_ID>
+    msgIn = <'identity_request', 'suci'>
+    msgOut = <'identity_response', SUCI>
+  in
+  [ St_4_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , !HSS(~HN_ID, ~sk_HN)
+  , !Pk(~HN_ID, pk_HN)
+  , Fr(~R)
+  , In(senc(msgIn, K_AMF)) ]
+--[
+    SendSUCI(~SUPI, ~sk_HN)
+  ]->
+  [ St_4a_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule cn_rcv_identity_rsp_suci_snd_identity_req_pei:
+  let
+    SUCI = <conc_supi, ~HN_ID>
+    msgIn = <'identity_response', SUCI>
+    msgOut = <'identity_request', 'pei'>
+  in
+  [ St_6a_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , In(senc(msgIn, K_AMF)) ]
+--[
+    IdentityResponseSUCI(K_AMF, K_gNB_star)
+  , IdentityRequestPEI(K_AMF, K_gNB_star)
+  ]->
+  [ St_6b_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule ue_rcv_identity_req_pei_snd_rsp:
+  let
+    msgIn = <'identity_request', 'pei'>
+    msgOut = <'identity_response', ~PEI>
+  in
+  [ St_4a_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , !UE(~SUPI, ~PEI, ~CN_ID)
+  , In(senc(msgIn, K_AMF)) ]
+-->
+  [ St_4b_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule cn_rcv_identity_rsp_pei_snd_registration_accept:
+  let
+    msgIn = <'identity_response', PEI>
+    msgOut = <'registration_accept'>
+  in
+  [ St_6b_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , In(senc(msgIn, K_AMF)) ]
+--[
+    IdentityResponsePEI(K_AMF, K_gNB_star)
+  ]->
+  [ St_7_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule ue_rcv_registration_accept_snd_registration_complete_1:
+  let
+    msgIn = <'registration_accept'>
+    msgOut = <'registration_complete'>
+  in
+  [ St_4b_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , In(senc(msgIn, K_AMF)) ]
+--[
+    IdentityRequestsDone(K_AMF, K_gNB_star)
+  ]->
+  [ St_5_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule ue_rcv_registration_accept_snd_registration_complete_2:
+  let
+    msgIn = <'registration_accept'>
+    msgOut = <'registration_complete'>
+  in
+  [ St_4_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB_star, NH, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , In(senc(msgIn, K_AMF)) ]
+--[
+    NoIdentityRequests(K_AMF, K_gNB_star)
+  ]->
+  [ St_5_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , Out(senc(msgOut, K_AMF)) ]
+
+rule cn_rcv_registration_complete_snd_rrc_iai:
+  let
+    msgIn = <'registration_complete'>
+    msgOut = <'rrc_inactive_assistance_information'>
+  in
+  [ St_7_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , In(senc(msgIn, K_AMF)) ]
+--[
+    MobilityRegistrationUpdateDone(K_AMF, K_gNB_star)
+  , Commit(~CN_ID, ~SUPI, <'CN','UE',<'K_AMF',K_AMF>>)
+  , Honest(~TRAN_ID)
+  , Honest(~SRAN_ID)
+  , Honest(~SUPI)
+  , Honest(~CN_ID)
+  , UsePDUSession(~PDU_SESSION_ID_SRAN, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  ]->
+  [ St_8_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , SndS(~cid_N2, ~CN_ID, ~TRAN_ID, msgOut) ]
+
+rule tran_rcv_rrc_iai:
+  let
+    msgIn = <'rrc_inactive_assistance_information'>
+  in
+  [ St_3_TRAN(~TRAN_ID, K_gNB_star, ~SRAN_ID)
+  , !N2(~cid_N2, ~TRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~CN_ID, ~TRAN_ID, msgIn) ]
+-->
+  [ St_4_TRAN(~TRAN_ID, ~SRAN_ID) ]
+
+rule cn_snd_ue_context_release_cmd:
+  let
+    msgOut = <'ue_context_release_command'>
+  in
+  [ St_8_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~SRAN_ID, ~CN_ID) ]
+-->
+  [ St_9_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , SndS(~cid_N2, ~CN_ID, ~SRAN_ID, msgOut) ]
+
+rule sran_rcv_ue_context_release_cmd_snd_complete:
+  let
+    msgIn = <'ue_context_release_command'>
+    msgOut = <'ue_context_release_complete'>
+  in
+  [ St_3_SRAN(~SRAN_ID, K_gNB)
+  , !N2(~cid_N2, ~SRAN_ID, ~CN_ID)
+  , RcvS(~cid_N2, ~CN_ID, ~SRAN_ID, msgIn) ]
+-->
+  [ SndS(~cid_N2, ~SRAN_ID, ~CN_ID, msgOut) ]
+
+rule cn_rcv_ue_context_release_complete:
+  let
+    msgIn = <'ue_context_release_complete'>
+  in
+  [ St_9_CN(~CN_ID, ~K_SEAF, K_AMF, K_gNB_star, GUTI_5G, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_SRAN, ~PDU_SESSION_ID_TRAN, NH, NCC, ~HN_ID)
+  , !N2(~cid_N2, ~SRAN_ID, ~CN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID)
+  , RcvS(~cid_N2, ~SRAN_ID, ~CN_ID, msgIn) ]
+--[
+    HandoverExecutionDone('2', K_AMF, K_gNB_star)
+  , UseValues(<~SUPI, ~K_SEAF, K_AMF>)
+  , Secret(<'K_SEAF', ~K_SEAF>)
+  , Secret(<'K_AMF', K_AMF>)
+  , Secret(<'K_gNB_star', K_gNB_star>)
+  , Secret(<'SUPI', ~SUPI>)
+  , Honest(~TRAN_ID)
+  , Honest(~SRAN_ID)
+  , Honest(~SUPI)
+  , Honest(~CN_ID)
+  , Honest(~HN_ID)
+  , UsePDUSession(~PDU_SESSION_ID_SRAN, <~CN_ID, ~SUPI, ~SRAN_ID>)
+  ]->
+  [ St_10_CN(~CN_ID, K_AMF, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID_TRAN, ~HN_ID)
+  , PDU_Session(~PDU_SESSION_ID_SRAN, ~CN_ID, ~SUPI, ~SRAN_ID) ]
+
+rule init_next_handover:
+  let
+    K_AMF = KDF(~K_SEAF, ~SUPI)
+    K_gNB = KDF(K_AMF, 'MAX_NAS_COUNT')
+    NH = KDF(K_AMF, K_gNB)
+    NCC = '0'
+  in
+  [ St_4_TRAN(~TRAN_ID, ~SRAN_ID)
+  , St_5_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , St_10_CN(~CN_ID, K_AMF_OLD, ~SRAN_ID, ~TRAN_ID, ~PDU_SESSION_ID, ~HN_ID)
+  , !NG_RAN(~RAN_ID)
+  , !UE(~SUPI, ~PEI, ~CN_ID)
+  , PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~TRAN_ID)
+  , Fr(~K_SEAF) ]
+--[
+    HandoverInit(<~SRAN_ID, ~TRAN_ID>, K_AMF_OLD, K_AMF)
+  , ResetValues(<~SUPI, ~K_SEAF, K_AMF>)
+  , Reset(~K_SEAF_initial, ~SUPI)
+  , UsePDUSession(~PDU_SESSION_ID, <~CN_ID, ~SUPI, ~TRAN_ID>)
+  , KeyDerived(<'K_AMF', K_AMF>, ~K_SEAF, K_AMF, ~SUPI)
+  , KeyDerived(<'K_gNB', K_gNB>, ~K_SEAF, K_AMF, ~SUPI)
+  , GUTI(~GUTI_5G)
+  , SEAF(~K_SEAF)
+  , SUPI(~SUPI)
+  ]->
+  [ !Ltk_sym(~SUPI, ~CN_ID, <'K_SEAF', ~K_SEAF>)
+  , Session_key(~SUPI, ~CN_ID, <'K_AMF', K_AMF>)
+  , Session_key(~SUPI, ~TRAN_ID, <'K_gNB', K_gNB>)
+  , Intermediate_key(~SUPI, ~TRAN_ID, ~CN_ID, <'NH', NH>)
+  , PDU_Session(~PDU_SESSION_ID, ~CN_ID, ~SUPI, ~TRAN_ID)
+  , St_1_SRAN(~TRAN_ID, K_gNB, ~PDU_SESSION_ID, ~RAN_ID)
+  , St_1_UE(~SUPI, ~GUTI_5G, ~K_SEAF_initial, ~K_SEAF, K_AMF, K_gNB, K_gNB, NCC, ~TRAN_ID, ~CN_ID, ~HN_ID)
+  , St_1_CN(~CN_ID, ~K_SEAF, K_AMF, ~TRAN_ID, ~RAN_ID, ~PDU_SESSION_ID, NH, NCC, ~HN_ID) ]
+
+restriction OnlyOnce:
+  " All p q #i #j. OnlyOnce(p, q)@i & OnlyOnce(p, q)@j ==> #i = #j "
+
+restriction GUTInotSEAF:
+  " All p #i #j. GUTI(p)@i & SEAF(p)@j ==> F "
+
+restriction GUTInotSUPI:
+  " All p #i #j. GUTI(p)@i & SUPI(p)@j ==> F "
+
+restriction GUTInotSKHN:
+  " All p #i #j. GUTI(p)@i & SKHN(p)@j ==> F "
+
+restriction SEAFnotSUPI:
+ " All p #i #j. SEAF(p)@i & SUPI(p)@j ==> F "
+
+restriction SEAFnotHN:
+  " All p #i #j. SEAF(p)@i & HN(p)@j ==> F "
+
+restriction CIDnotSUPI:
+  " All p #i #j. CID(p)@i & SUPI(p)@j ==> F "
+
+restriction PDUnotSUPI:
+  " All p #i #j. PDU(p)@i & SUPI(p)@j ==> F "
+
+restriction SKHNnotSUPI:
+  " All p #i #j. SKHN(p)@i & SUPI(p)@j ==> F "
+
+lemma executability_old_kamf_no_id_req:
+  exists-trace
+  " Ex x y
+       s t
+       #i1 #i2
+       #i3 #i4
+       #j1 #j2 #j3
+       #j4 #j5 #j6 #j7
+    .
+       Init('K_AMF',x)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x, x, y)@i4
+
+     & NoRekeyingCN(x,y)@j1
+     & HandoverPreparationDone(x,y)@j2
+     & NoRekeyingUE(x,y)@j3
+     & HandoverExecutionDone('1',x,y)@j4
+     & NoIdentityRequests(x,y)@j5
+     & MobilityRegistrationUpdateDone(x,y)@j6
+     & HandoverExecutionDone('2',x,y)@j7
+
+     & not (Ex X data #r. Rev(X,data)@r)
+     & not (Ex a b #k. IdentityRequestSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityResponseSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestPEI(a,b)@k)
+     & not (Ex a b #k. IdentityResponsePEI(a,b)@k)
+     & not (Ex a b #k. RekeyingCN(a,b)@k)
+     & not (Ex a b #k. RekeyingUE(a,b)@k)
+     & not (Ex a b #k. IdentityRequestsDone(a,b)@k)
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a b c d #k. SessionHandover(a,b,c,d)@k ==> #k = #i4)
+
+     & (All a b #k. NoRekeyingCN(a,b)@k ==> #k = #j1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2)
+     & (All a b #k. NoRekeyingUE(a,b)@k ==> #k = #j3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4)
+     & (All a b #k. NoIdentityRequests(a,b)@k ==> #k = #j5)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j6)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j7)
+
+     & (All a b #k1 #k2. CoreNetwork(a)@k1
+                       & CoreNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. HomeNetwork(a)@k1
+                       & HomeNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. UserEquipment(a)@k1
+                       & UserEquipment(b)@k2 ==> #k1 = #k2)
+     & (All a b c d #k1 #k2. Subscribe(a,b)@k1
+                           & Subscribe(c,d)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_old_kamf_id_req:
+  exists-trace
+  " Ex x y
+       s t
+       #i1 #i2 #i3 #i4
+       #j1 #j2 #j3 #j4 #j5
+       #j6 #j7 #j8 #j9 #j10 #j11
+    .
+       Init('K_AMF',x)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x, x, y)@i4
+
+     & NoRekeyingCN(x,y)@j1
+     & HandoverPreparationDone(x,y)@j2
+     & NoRekeyingUE(x,y)@j3
+     & HandoverExecutionDone('1',x,y)@j4
+     & IdentityRequestSUCI(x,y)@j5
+     & IdentityResponseSUCI(x,y)@j6
+     & IdentityRequestPEI(x,y)@j7
+     & IdentityResponsePEI(x,y)@j8
+     & IdentityRequestsDone(x,y)@j9
+     & MobilityRegistrationUpdateDone(x,y)@j10
+     & HandoverExecutionDone('2',x,y)@j11
+
+     & not (Ex X data #r. Rev(X,data)@r)
+
+     & not (Ex a b #k. RekeyingCN(a,b)@k)
+     & not (Ex a b #k. RekeyingUE(a,b)@k)
+     & not (Ex a b #k. NoIdentityRequests(a,b)@k)
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a1 a2 a3 a4 #k. SessionHandover(a1, a2, a3, a4)@k ==> #k = #i4)
+
+     & (All a b #k. NoRekeyingCN(a,b)@k ==> #k = #j1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2)
+     & (All a b #k. NoRekeyingUE(a,b)@k ==> #k = #j3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4)
+     & (All a b #k. IdentityRequestSUCI(a,b)@k ==> #k = #j5)
+     & (All a b #k. IdentityResponseSUCI(a,b)@k ==> #k = #j6)
+     & (All a b #k. IdentityRequestPEI(a,b)@k ==> #k = #j7)
+     & (All a b #k. IdentityResponsePEI(a,b)@k ==> #k = #j8)
+     & (All a b #k. IdentityRequestsDone(a,b)@k ==> #k = #j9)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j10)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j11)
+
+     & (All a1 a2 #k1 #k2. CoreNetwork(a1)@k1
+                         & CoreNetwork(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 #k1 #k2. HomeNetwork(a1)@k1
+                         & HomeNetwork(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 #k1 #k2. UserEquipment(a1)@k1
+                         & UserEquipment(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 a3 a4 #k1 #k2. Subscribe(a1,a2)@k1
+                               & Subscribe(a3,a4)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_new_kamf_no_id_req:
+  exists-trace
+  " Ex x0 x1
+       y1
+       s t
+       #i1 #i2
+       #i3 #i4
+       #j1 #j2 #j3
+       #j4 #j5 #j6 #j7
+    .
+       Init('K_AMF',x0)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x0, x1, y1)@i4
+
+     & RekeyingCN(x1,y1)@j1
+     & HandoverPreparationDone(x1,y1)@j2
+     & RekeyingUE(x1,y1)@j3
+     & HandoverExecutionDone('1',x1,y1)@j4
+     & NoIdentityRequests(x1,y1)@j5
+     & MobilityRegistrationUpdateDone(x1,y1)@j6
+     & HandoverExecutionDone('2',x1,y1)@j7
+
+     & not (Ex X data #r. Rev(X,data)@r)
+
+     & not (Ex a b #k. IdentityRequestSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityResponseSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestPEI(a,b)@k)
+     & not (Ex a b #k. IdentityResponsePEI(a,b)@k)
+     & not (Ex a b #k. NoRekeyingCN(a,b)@k)
+     & not (Ex a b #k. NoRekeyingUE(a,b)@k)
+     & not (Ex a b #k. IdentityRequestsDone(a,b)@k)
+
+     & not (x0 = x1)
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a1 a2 a3 a4 #k. SessionHandover(a1, a2, a3, a4)@k ==> #k = #i4)
+
+     & (All a b #k. RekeyingCN(a,b)@k ==> #k = #j1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2)
+     & (All a b #k. RekeyingUE(a,b)@k ==> #k = #j3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4)
+     & (All a b #k. NoIdentityRequests(a,b)@k ==> #k = #j5)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j6)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j7)
+
+     & (All a1 a2 #k1 #k2. CoreNetwork(a1)@k1
+                         & CoreNetwork(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 #k1 #k2. HomeNetwork(a1)@k1
+                         & HomeNetwork(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 #k1 #k2. UserEquipment(a1)@k1
+                         & UserEquipment(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 a3 a4 #k1 #k2. Subscribe(a1,a2)@k1
+                               & Subscribe(a3,a4)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_new_kamf_id_req:
+  exists-trace
+  " Ex x0 x1
+       y1
+       s t
+       #i1 #i2 #i3 #i4
+       #j1 #j2 #j3 #j4 #j5
+       #j6 #j7 #j8 #j9 #j10 #j11
+    .
+       Init('K_AMF',x0)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x0, x1, y1)@i4
+
+     & RekeyingCN(x1,y1)@j1
+     & HandoverPreparationDone(x1,y1)@j2
+     & RekeyingUE(x1,y1)@j3
+     & HandoverExecutionDone('1',x1,y1)@j4
+     & IdentityRequestSUCI(x1,y1)@j5
+     & IdentityResponseSUCI(x1,y1)@j6
+     & IdentityRequestPEI(x1,y1)@j7
+     & IdentityResponsePEI(x1,y1)@j8
+     & IdentityRequestsDone(x1,y1)@j9
+     & MobilityRegistrationUpdateDone(x1,y1)@j10
+     & HandoverExecutionDone('2',x1,y1)@j11
+
+     & not (Ex X data #r. Rev(X,data)@r)
+
+     & not (Ex a b #k. NoRekeyingCN(a,b)@k)
+     & not (Ex a b #k. NoRekeyingUE(a,b)@k)
+     & not (Ex a b #k. NoIdentityRequests(a,b)@k)
+
+     & not (x0 = x1)
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a1 a2 a3 a4 #k. SessionHandover(a1, a2, a3, a4)@k ==> #k = #i4)
+
+     & (All a b #k. RekeyingCN(a,b)@k ==> #k = #j1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2)
+     & (All a b #k. RekeyingUE(a,b)@k ==> #k = #j3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4)
+     & (All a b #k. IdentityRequestSUCI(a,b)@k ==> #k = #j5)
+     & (All a b #k. IdentityResponseSUCI(a,b)@k ==> #k = #j6)
+     & (All a b #k. IdentityRequestPEI(a,b)@k ==> #k = #j7)
+     & (All a b #k. IdentityResponsePEI(a,b)@k ==> #k = #j8)
+     & (All a b #k. IdentityRequestsDone(a,b)@k ==> #k = #j9)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j10)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j11)
+
+     & (All a1 a2 #k1 #k2. CoreNetwork(a1)@k1
+                         & CoreNetwork(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 #k1 #k2. HomeNetwork(a1)@k1
+                         & HomeNetwork(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 #k1 #k2. UserEquipment(a1)@k1
+                         & UserEquipment(a2)@k2 ==> #k1 = #k2)
+     & (All a1 a2 a3 a4 #k1 #k2. Subscribe(a1,a2)@k1
+                               & Subscribe(a3,a4)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_old_kamf_old_kamf_no_id_req:
+  exists-trace
+  " Ex x1 x2
+       y1 y2
+       s t
+       #i1 #i2 #i3
+       #i4 #i5 #i6
+       #j1 #j2 #j3
+       #j4 #j5 #j6 #j7
+       #l1 #l2 #l3
+       #l4 #l5 #l6 #l7
+    .
+       Init('K_AMF',x1)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x1, x1, y1)@i4
+     & HandoverInit(<s, t>, x1, x2)@i5
+     & SessionHandover(<t, s>, x2, x2, y2)@i6
+
+     & NoRekeyingCN(x1,y1)@j1
+     & HandoverPreparationDone(x1,y1)@j2
+     & NoRekeyingUE(x1,y1)@j3
+     & HandoverExecutionDone('1',x1,y1)@j4
+     & NoIdentityRequests(x1,y1)@j5
+     & MobilityRegistrationUpdateDone(x1,y1)@j6
+     & HandoverExecutionDone('2',x1,y1)@j7
+
+     & NoRekeyingCN(x2,y2)@l1
+     & HandoverPreparationDone(x2,y2)@l2
+     & NoRekeyingUE(x2,y2)@l3
+     & HandoverExecutionDone('1',x2,y2)@l4
+     & NoIdentityRequests(x2,y2)@l5
+     & MobilityRegistrationUpdateDone(x2,y2)@l6
+     & HandoverExecutionDone('2',x2,y2)@l7
+
+     & not (Ex X data #r. Rev(X,data)@r)
+     & not (y1 = y2)
+
+     & not (Ex a b #k. IdentityRequestSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityResponseSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestPEI(a,b)@k)
+     & not (Ex a b #k. IdentityResponsePEI(a,b)@k)
+     & not (Ex a b #k. RekeyingCN(a,b)@k)
+     & not (Ex a b #k. RekeyingUE(a,b)@k)
+     & not (Ex a b #k. IdentityRequestsDone(a,b)@k)
+
+     & #i4 < #i5
+     & #i5 < #i6
+
+     & #j1 < #l1
+     & #j2 < #l2
+     & #j3 < #l3
+     & #j4 < #l4
+     & #j5 < #l5
+     & #j6 < #l6
+     & #j7 < #l7
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a b c #k. HandoverInit(a,b,c)@k ==> #k = #i5)
+     & (All a b c d #k. SessionHandover(a,b,c,d)@k ==> #k = #i4 | #k = #i6)
+
+     & (All a b #k. NoRekeyingCN(a,b)@k ==> #k = #j1 | #k = #l1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2 | #k = #l2)
+     & (All a b #k. NoRekeyingUE(a,b)@k ==> #k = #j3 | #k = #l3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4 | #k = #l4)
+     & (All a b #k. NoIdentityRequests(a,b)@k ==> #k = #j5 | #k = #l5)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j6 | #k = #l6)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j7 | #k = #l7)
+
+     & (All a b #k1 #k2. CoreNetwork(a)@k1
+                       & CoreNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. HomeNetwork(a)@k1
+                       & HomeNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. UserEquipment(a)@k1
+                       & UserEquipment(b)@k2 ==> #k1 = #k2)
+     & (All a b c d #k1 #k2. Subscribe(a,b)@k1
+                           & Subscribe(c,d)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_old_kamf_new_kamf_no_id_req:
+  exists-trace
+  " Ex x1 x2 x3
+       y1 y2
+       s t
+       #i1 #i2 #i3
+       #i4 #i5 #i6
+       #j1 #j2 #j3
+       #j4 #j5 #j6 #j7
+       #l1 #l2  #l3
+       #l4 #l5 #l6 #l7
+    .
+       Init('K_AMF',x1)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x1, x1, y1)@i4
+     & HandoverInit(<s, t>, x1, x2)@i5
+     & SessionHandover(<t, s>, x2, x3, y2)@i6
+
+     & NoRekeyingCN(x1,y1)@j1
+     & HandoverPreparationDone(x1,y1)@j2
+     & NoRekeyingUE(x1,y1)@j3
+     & HandoverExecutionDone('1',x1,y1)@j4
+     & NoIdentityRequests(x1,y1)@j5
+     & MobilityRegistrationUpdateDone(x1,y1)@j6
+     & HandoverExecutionDone('2',x1,y1)@j7
+
+     & RekeyingCN(x3,y2)@l1
+     & HandoverPreparationDone(x3,y2)@l2
+     & RekeyingUE(x3,y2)@l3
+     & HandoverExecutionDone('1',x3,y2)@l4
+     & NoIdentityRequests(x3,y2)@l5
+     & MobilityRegistrationUpdateDone(x3,y2)@l6
+     & HandoverExecutionDone('2',x3,y2)@l7
+
+     & not (Ex X data #r. Rev(X,data)@r)
+     & not (y1 = y2)
+
+     & not (Ex a b #k. IdentityRequestSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityResponseSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestPEI(a,b)@k)
+     & not (Ex a b #k. IdentityResponsePEI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestsDone(a,b)@k)
+
+     & #i4 < #i5
+     & #i5 < #i6
+
+     & #j1 < #l1
+     & #j2 < #l2
+     & #j3 < #l3
+     & #j4 < #l4
+     & #j5 < #l5
+     & #j6 < #l6
+     & #j7 < #l7
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a b c #k. HandoverInit(a,b,c)@k ==> #k = #i5)
+     & (All a b c d #k. SessionHandover(a,b,c,d)@k ==> #k = #i4 | #k = #i6)
+
+     & (All a b #k. NoRekeyingCN(a,b)@k ==> #k = #j1)
+     & (All a b #k. RekeyingCN(a,b)@k ==> #k = #l1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2 | #k = #l2)
+     & (All a b #k. NoRekeyingUE(a,b)@k ==> #k = #j3)
+     & (All a b #k. RekeyingUE(a,b)@k ==> #k = #l3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4 | #k = #l4)
+     & (All a b #k. NoIdentityRequests(a,b)@k ==> #k = #j5 | #k = #l5)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j6 | #k = #l6)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j7 | #k = #l7)
+
+     & (All a b #k1 #k2. CoreNetwork(a)@k1
+                       & CoreNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. HomeNetwork(a)@k1
+                       & HomeNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. UserEquipment(a)@k1
+                       & UserEquipment(b)@k2 ==> #k1 = #k2)
+     & (All a b c d #k1 #k2. Subscribe(a,b)@k1
+                           & Subscribe(c,d)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_new_kamf_new_kamf_no_id_req:
+  exists-trace
+  " Ex x1 x2 x3 x4
+       y1 y2
+       s t
+       #i1 #i2 #i3
+       #i4 #i5 #i6
+       #j1 #j2 #j3
+       #j4 #j5 #j6 #j7
+       #l1 #l2 #l3
+       #l4 #l5 #l6 #l7
+    .
+       Init('K_AMF',x1)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x1, x2, y1)@i4
+     & HandoverInit(<s, t>, x2, x3)@i5
+     & SessionHandover(<t, s>, x3, x4, y2)@i6
+
+     & RekeyingCN(x2,y1)@j1
+     & HandoverPreparationDone(x2,y1)@j2
+     & RekeyingUE(x2,y1)@j3
+     & HandoverExecutionDone('1',x2,y1)@j4
+     & NoIdentityRequests(x2,y1)@j5
+     & MobilityRegistrationUpdateDone(x2,y1)@j6
+     & HandoverExecutionDone('2',x2,y1)@j7
+
+     & RekeyingCN(x4,y2)@l1
+     & HandoverPreparationDone(x4,y2)@l2
+     & RekeyingUE(x4,y2)@l3
+     & HandoverExecutionDone('1',x4,y2)@l4
+     & NoIdentityRequests(x4,y2)@l5
+     & MobilityRegistrationUpdateDone(x4,y2)@l6
+     & HandoverExecutionDone('2',x4,y2)@l7
+
+     & not (Ex X data #r. Rev(X,data)@r)
+     & not (y1 = y2)
+
+     & not (Ex a b #k. IdentityRequestSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityResponseSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestPEI(a,b)@k)
+     & not (Ex a b #k. IdentityResponsePEI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestsDone(a,b)@k)
+
+     & #i4 < #i5
+     & #i5 < #i6
+
+     & #j1 < #l1
+     & #j2 < #l2
+     & #j3 < #l3
+     & #j4 < #l4
+     & #j5 < #l5
+     & #j6 < #l6
+     & #j7 < #l7
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a b c #k. HandoverInit(a,b,c)@k ==> #k = #i5)
+     & (All a b c d #k. SessionHandover(a,b,c,d)@k ==> #k = #i4 | #k = #i6)
+
+     & (All a b #k. RekeyingCN(a,b)@k ==> #k = #j1 | #k = l1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2 | #k = l2)
+     & (All a b #k. RekeyingUE(a,b)@k ==> #k = #j3 | #k = l3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4 | #k = l4)
+     & (All a b #k. NoIdentityRequests(a,b)@k ==> #k = #j5 | #k = l5)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j6 | #k = l6)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j7 | #k = l7)
+
+     & (All a b #k1 #k2. CoreNetwork(a)@k1
+                       & CoreNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. HomeNetwork(a)@k1
+                       & HomeNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. UserEquipment(a)@k1
+                       & UserEquipment(b)@k2 ==> #k1 = #k2)
+     & (All a b c d #k1 #k2. Subscribe(a,b)@k1
+                           & Subscribe(c,d)@k2 ==> #k1 = #k2)
+  "
+
+lemma executability_new_kamf_old_kamf_no_id_req:
+  exists-trace
+  " Ex x1 x2 x3
+       y1 y2
+       s t
+       #i1 #i2 #i3
+       #i4 #i5 #i6
+       #j1 #j2 #j3
+       #j4 #j5 #j6 #j7
+       #l1 #l2 #l3
+       #l4 #l5 #l6 #l7
+    .
+       Init('K_AMF',x1)@i1
+
+     & RadioAccessNetwork(s)@i2
+     & RadioAccessNetwork(t)@i3
+
+     & SessionHandover(<s, t>, x1, x2, y1)@i4
+     & HandoverInit(<s, t>, x2, x3)@i5
+     & SessionHandover(<t, s>, x3, x3, y2)@i6
+
+     & RekeyingCN(x2,y1)@j1
+     & HandoverPreparationDone(x2,y1)@j2
+     & RekeyingUE(x2,y1)@j3
+     & HandoverExecutionDone('1',x2,y1)@j4
+     & NoIdentityRequests(x2,y1)@j5
+     & MobilityRegistrationUpdateDone(x2,y1)@j6
+     & HandoverExecutionDone('2',x2,y1)@j7
+
+     & NoRekeyingCN(x3,y2)@l1
+     & HandoverPreparationDone(x3,y2)@l2
+     & NoRekeyingUE(x3,y2)@l3
+     & HandoverExecutionDone('1',x3,y2)@l4
+     & NoIdentityRequests(x3,y2)@l5
+     & MobilityRegistrationUpdateDone(x3,y2)@l6
+     & HandoverExecutionDone('2',x3,y2)@l7
+
+     & not (Ex X data #r. Rev(X,data)@r)
+     & not (y1 = y2)
+
+     & not (Ex a b #k. IdentityRequestSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityResponseSUCI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestPEI(a,b)@k)
+     & not (Ex a b #k. IdentityResponsePEI(a,b)@k)
+     & not (Ex a b #k. IdentityRequestsDone(a,b)@k)
+
+     & #i4 < #i5
+     & #i5 < #i6
+
+     & #j1 < #l1
+     & #j2 < #l2
+     & #j3 < #l3
+     & #j4 < #l4
+     & #j5 < #l5
+     & #j6 < #l6
+     & #j7 < #l7
+
+     & (All a #k. Init('K_AMF',a)@k ==> #k = #i1)
+     & (All a #k. RadioAccessNetwork(a)@k ==> #k = #i2 | #k = #i3)
+     & (All a b c #k. HandoverInit(a,b,c)@k ==> #k = #i5)
+     & (All a b c d #k. SessionHandover(a,b,c,d)@k ==> #k = #i4 | #k = #i6)
+
+     & (All a b #k. NoRekeyingCN(a,b)@k ==> #k = #l1)
+     & (All a b #k. RekeyingCN(a,b)@k ==> #k = #j1)
+     & (All a b #k. HandoverPreparationDone(a,b)@k ==> #k = #j2 | #k = #l2)
+     & (All a b #k. RekeyingUE(a,b)@k ==> #k = #j3)
+     & (All a b #k. NoRekeyingUE(a,b)@k ==> #k = #l3)
+     & (All a b #k. HandoverExecutionDone('1',a,b)@k ==> #k = #j4 | #k = #l4)
+     & (All a b #k. NoIdentityRequests(a,b)@k ==> #k = #j5 | #k = #l5)
+     & (All a b #k. MobilityRegistrationUpdateDone(a,b)@k ==> #k = #j6 | #k = #l6)
+     & (All a b #k. HandoverExecutionDone('2',a,b)@k ==> #k = #j7 | #k = #l7)
+
+     & (All a b #k1 #k2. CoreNetwork(a)@k1
+                       & CoreNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. HomeNetwork(a)@k1
+                       & HomeNetwork(b)@k2 ==> #k1 = #k2)
+     & (All a b #k1 #k2. UserEquipment(a)@k1
+                       & UserEquipment(b)@k2 ==> #k1 = #k2)
+     & (All a b c d #k1 #k2. Subscribe(a,b)@k1
+                           & Subscribe(c,d)@k2 ==> #k1 = #k2)
+  "
+
+lemma injectiveagreement_ue_cn_k_amf:
+  " All a b q #i. Commit(a,b,<'UE','CN',<'K_AMF',q>>)@i
+    ==> (Ex #j. Running(b,a,<'UE','CN',<'K_AMF',q>>)@j
+         & not (Ex a2 b2 #i2. Commit(a2,b2,<'UE','CN',<'K_AMF',q>>)@i2
+           & not (#i2 = #i))
+         ) | (Ex X data #k. Rev(X,data)@k & Honest(X)@i)
+  "
+
+lemma injectiveagreement_cn_ue_k_amf:
+  " All a b q #i. Commit(a,b,<'CN','UE',<'K_AMF',q>>)@i
+    ==> (Ex #j. Running(b,a,<'CN','UE',<'K_AMF',q>>)@j
+         & not (Ex a2 b2 #i2. Commit(a2,b2,<'CN','UE',<'K_AMF',q>>)@i2
+           & not (#i2 = #i))
+         ) | (Ex X data #k. Rev(X,data)@k & Honest(X)@i)
+  "
+
+lemma injectiveagreement_ue_tran_k_gnb_star:
+  " All a b r #i. Commit(a,b,<'UE','TRAN',<'K_gNB_star',r>>)@i
+   ==> (Ex #j. Running(b,a,<'UE','TRAN',<'K_gNB_star',r>>)@j
+        & not (Ex a2 b2 #i2. Commit(a2,b2,<'UE','TRAN',<'K_gNB_star',r>>)@i2
+          & not (#i2 = #i))
+        ) | (Ex X data #k. Rev(X,data)@k & Honest(X)@i)
+  "
+
+lemma injectiveagreement_tran_ue_k_gnb_star:
+  " All a b r #i. Commit(a,b,<'TRAN','UE',<'K_gNB_star',r>>)@i
+    ==> (Ex #j. Running(b,a,<'TRAN','UE',<'K_gNB_star',r>>)@j
+         & not (Ex a2 b2 #i2. Commit(a2,b2,<'TRAN','UE',<'K_gNB_star',r>>)@i2
+           & not (#i2 = #i))
+         ) | (Ex X data #k. Rev(X,data)@k & Honest(X)@i)
+  "
+
+lemma secret_supi:
+  " All s #i. Secret(<'SUPI',s>)@i
+    ==> (not (Ex #j. K(s)@j))
+         | (Ex X #j. Rev(X,<'SUPI',s>)@j & Honest(X)@i)
+         | (Ex p #j. SendSUCI(s,p)@j
+            & (Ex X #k. Rev(X,<'SK_HN',p>)@k))
+  "
+
+lemma secret_k_seaf:
+  " All p #i. Secret(<'K_SEAF',p>)@i
+    ==> (not (Ex #j. K(p)@j))
+         | (Ex X #j. Rev(X,<'K_SEAF',p>)@j & Honest(X)@i)
+  "
+
+lemma secret_k_amf:
+  " All p q r s #i #j.
+        Secret(<'K_AMF',q>)@i
+      & KeyDerived(<'K_AMF',q>,p,r,s)@j
+      ==> (not (Ex #k. K(q)@k))
+           | (Ex X #k. Rev(X,<'K_AMF',q>)@k & Honest(X)@i)
+           | (Ex X #k. Rev(X,<'K_AMF',r>)@k & Honest(X)@i)
+           | ((Ex X #k. Rev(X,<'K_SEAF',p>)@k & Honest(X)@i)
+               & ((Ex X #j. Rev(X,<'SUPI',s>)@j & Honest(X)@i)
+                   | (Ex t #j. SendSUCI(s,t)@j
+                      & (Ex X #k. Rev(X,<'SK_HN',t>)@k))))
+  "
+
+lemma secret_k_gnb:
+  " All p q r s #i #j.
+        Secret(<'K_gNB',r>)@i
+      & KeyDerived(<'K_gNB',r>,p,q,s)@j
+      ==> (not (Ex #k. K(r)@k))
+           | (Ex X #k. Rev(X,<'K_gNB',r>)@k & Honest(X)@i)
+           | (Ex a b c #k. KeyDerived(<'K_AMF',q>,a,b,c)@k
+              & ((Ex X #k. Rev(X,<'K_AMF',q>)@k & Honest(X)@i)
+                  | (Ex X #k. Rev(X,<'K_AMF',b>)@k & Honest(X)@i)))
+           | ((Ex X #k. Rev(X,<'K_SEAF',p>)@k & Honest(X)@i)
+               & ((Ex X #j. Rev(X,<'SUPI',s>)@j & Honest(X)@i)
+                   | (Ex d #j. SendSUCI(s,d)@j
+                      & (Ex X #k. Rev(X,<'SK_HN',d>)@k))))
+  "
+
+lemma secret_k_gnb_star:
+  " All p q r s t #i #j.
+        Secret(<'K_gNB_star',r>)@i
+      & KeyDerived(<'K_gNB_star',r>,p,q,s)@j
+      & Bind(<'K_gNB_star',r>,t)@j
+      ==> (not (Ex #k. K(r)@k))
+           | (Ex X #k. Rev(X,<'K_gNB',r>)@k & Honest(X)@i)
+           | (Ex a b c #k. KeyDerived(<'K_AMF',q>,a,b,c)@k
+              & ((Ex X #k. Rev(X,<'K_AMF',q>)@k & Honest(X)@i)
+                  | (Ex X #k. Rev(X,<'K_AMF',b>)@k & Honest(X)@i)))
+           | ((Ex X #k. Rev(X,<'K_SEAF',p>)@k & Honest(X)@i)
+               & ((Ex X #j. Rev(X,<'SUPI',s>)@j & Honest(X)@i)
+                   | (Ex d #j. SendSUCI(s,d)@j
+                      & (Ex X #k. Rev(X,<'SK_HN',d>)@k))))
+           | (Ex X #k. Rev(X,<'NH',t>)@k & Honest(X)@i)
+           | (Ex X #k. Rev(X,'secureChannel')@k & Honest(X)@i)
+  "
+
+end

@@ -1,0 +1,392 @@
+theory SVR3
+
+begin
+
+builtins: hashing, symmetric-encryption, multiset, diffie-hellman
+
+
+functions:
+    KDF/2
+
+functions:
+    revealSign/3
+  , revealVerify/4
+  , getMessage/1
+  , pk/1
+  , true/0
+
+equations:
+    revealVerify(revealSign(m, r, sk), m, pk(r), pk(sk)) = true
+  , getMessage(revealSign(m, r, sk)) = m
+
+restriction NEQ:
+  "All x y #i. NEQ(x, y)@#i ==> not (x = y)"
+
+restriction DISTINCT:
+  "All x y z #i. DISTINCT(x, y, z)@#i ==> not (x = y | x = z | y = z)"
+
+restriction REVEAL_VERIFY:
+  "All sig c R kvfy #i. REVEAL_VERIFY(sig, c, R, kvfy)@#i ==> revealVerify(sig, c, R, kvfy) = true"
+
+rule forward[color=#ffffff]:
+    [ SCOut($sender, $receiver, msg) ]
+  --[ Communication($sender, $receiver) ]->
+    [ SCIn($sender, $receiver, msg), !SCKnows($sender, msg), !SCKnows($receiver, msg) ]
+
+restriction communication_between_clients_and_servers:
+    "All s r #i #j #k. Communication(s, r)@#i & !Server(s)@#j & !Server(r)@#k ==> F"
+
+
+rule eavesdrop_server[color=#e0afb5]:
+    [ !SCKnows($server, msg), !Compromised($server) ]
+  --[ AdversaryAction()
+    , SourcesAdversaryRecv(msg) ]->
+    [ Out(msg) ]
+
+rule impersonate_server[color=#e0afb5]:
+    [ In(msg), !Compromised($server) ]
+  --[ AdversaryAction() ]->
+    [ SCOut($server, $client, msg) ]
+
+
+rule adversary_send[color=#e0afb5]:
+    [ In(msg) ]
+  --[ AdversaryAction() ]->
+    [ SCOut('adv', $receiver, msg) ]
+
+rule adversary_recv[color=#e0afb5]:
+    [ SCIn($sender, 'adv', msg) ]
+  --[ AdversaryAction()
+    , SourcesAdversaryRecv(msg) ]->
+    [ Out(msg) ]
+
+functions:
+    sadd/2, padd/2, pneg/1
+
+equations:
+    sadd(x, y) = sadd(y, x),
+    sadd(sadd(x, y), z) = sadd(x, sadd(y, z)),
+    x * sadd(y, z) = sadd(x * y, x * z),
+    padd(x, y) = padd(y, x),
+    padd(padd(x, y), z) = padd(x, padd(y, z)),
+    padd(x, DH_neutral) = x,
+    padd(x, pneg(x)) = DH_neutral,
+    x ^ sadd(y, z) = padd(x ^ y, x ^ z),
+    padd(x, y) ^ z = padd(x ^ z, y ^ z)
+
+rule bruteforce:
+    [ !HumanGenerated(~v), !BruteforceCandidate(t), !Bruteforce(~v, t) ]
+  --[ AdversaryAction()
+    , BruteforceAttack(~v, t) ]->
+    [ Out(~v) ]
+
+
+rule bruteforce_hg:
+    [ !HumanGenerated(~v) ]-->[ !Bruteforce(~v, ~v) ]
+
+rule bruteforce_pair:
+    [ !Bruteforce(~v, x), !Bruteforce(~w, y) ]-->[ !Bruteforce(~v, <x, y>), !Bruteforce(~w, <x, y>) ]
+rule bruteforce_pair_left:
+    [ !Bruteforce(~v, x), In(y) ]-->[ !Bruteforce(~v, <x, y>) ]
+rule bruteforce_pair_right:
+    [ !In(x), !Bruteforce(~v, y) ]-->[ !Bruteforce(~v, <x, y>) ]
+
+rule bruteforce_hash:
+    [ !Bruteforce(~v, x) ]-->[ !Bruteforce(~v, h(x)) ]
+
+rule bruteforce_senc:
+    [ !Bruteforce(~v, m), !Bruteforce(~w, k) ]-->[ !Bruteforce(~v, senc(m, k)), !Bruteforce(~w, senc(m, k)) ]
+rule bruteforce_senc_left:
+    [ !Bruteforce(~v, m), In(k) ]-->[ !Bruteforce(~v, senc(m, k)) ]
+rule bruteforce_senc_right:
+    [ In(m), !Bruteforce(~v, k) ]-->[ !Bruteforce(~v, senc(m, k)) ]
+
+rule bruteforce_sign:
+    [ !Bruteforce(~u, m), !Bruteforce(~v, r), !Bruteforce(~w, k) ]
+  -->
+    [ !Bruteforce(~u, revealSign(m, r, k)), !Bruteforce(~v, revealSign(m, r, k)), !Bruteforce(~w, revealSign(m, r, k)) ]
+rule bruteforce_sign_left_mid:
+    [ !Bruteforce(~v, m), !Bruteforce(~w, r), In(k) ]
+  -->
+    [ !Bruteforce(~v, revealSign(m, r, k)), !Bruteforce(~w, revealSign(m, r, k)) ]
+rule bruteforce_sign_left_right:
+    [ !Bruteforce(~v, m), In(r), !Bruteforce(~w, k) ]
+  -->
+    [ !Bruteforce(~v, revealSign(m, r, k)), !Bruteforce(~w, revealSign(m, r, k)) ]
+rule bruteforce_sign_mid_right:
+    [ In(m), !Bruteforce(~v, r), !Bruteforce(~w, k) ]
+  -->
+    [ !Bruteforce(~v, revealSign(m, r, k)), !Bruteforce(~w, revealSign(m, r, k)) ]
+rule bruteforce_sign_left:
+    [ !Bruteforce(~v, m), In(r), In(k) ]-->[ !Bruteforce(~v, revealSign(m, r, k)) ]
+rule bruteforce_sign_mid:
+    [ In(m), !Bruteforce(~v, r), In(k) ]-->[ !Bruteforce(~v, revealSign(m, r, k)) ]
+rule bruteforce_sign_right:
+    [ In(m), In(r), !Bruteforce(~v, k) ]-->[ !Bruteforce(~v, revealSign(m, r, k)) ]
+rule bruteforce_pk:
+    [ !Bruteforce(~v, k) ]-->[ !Bruteforce(~v, pk(k)) ]  
+
+rule bruteforce_concat:
+    [ !Bruteforce(~v, x), !Bruteforce(~w, y) ]-->[ !Bruteforce(~v, x ++ y), !Bruteforce(~w, x ++ y) ]
+rule bruteforce_concat_left:
+    [ !Bruteforce(~v, x), In(y) ]-->[ !Bruteforce(~v, x ++ y) ]
+rule bruteforce_concat_right:
+    [ In(x), !Bruteforce(~v, y) ]-->[ !Bruteforce(~v, x ++ y) ]
+
+rule bruteforce_mul:
+    [ In(f), !Bruteforce(~v, x) ]-->[ !Bruteforce(~v, x ^ f) ]
+
+rule bruteforce_kdf:
+    [ !Bruteforce(~v, x), !Bruteforce(~w, y) ]-->[ !Bruteforce(~v, KDF(x, y)), !Bruteforce(~w, KDF(x, y)) ]
+rule bruteforce_kdf_left:
+    [ !Bruteforce(~v, x), In(y) ]-->[ !Bruteforce(~v, KDF(x, y))]
+rule bruteforce_kdf_right:
+    [ In(x), !Bruteforce(~v, y) ]-->[ !Bruteforce(~v, KDF(x, y)) ]
+
+rule create_server:
+    []
+  --[
+      NEQ($sid, 'adv')
+    , !Server($sid) ]->
+    [ !Server($sid) ]
+
+
+rule compromise_server[color=#d66f7c]:
+    [ !Server($sid) ]
+  --[ AdversaryAction()
+    , !Compromised($sid) ]->
+    [ !Compromised($sid) ]
+
+rule solve_dlog[no_derivcheck, color=#d66f7c]:
+    [ !Factor(f) ]
+  --[ AdversaryAction()
+    , PQAdversaryAction() ]->
+    [ Out(f) ]
+
+rule solve_dlog_key[no_derivcheck, color=#d66f7c]:
+    [ In(pk(sk)) ]
+  --[ AdversaryAction()
+    , PQAdversaryAction()
+    , SourcesDLOG(sk) ]->
+    [ Out(sk) ]
+
+rule client_initialise[color=#77b58d]:
+    [ Fr(~pw), Fr(~secret) ]
+  --[
+      NEQ($cid, 'adv')
+    , !HumanGenerated(~pw) ]->
+    [ Client_0($cid, ~pw, ~secret), !HumanGenerated(~pw) ]
+
+rule client_register[color=#77b58d]:
+    let
+        koprf = sadd(~koprf1, sadd(~koprf2, ~koprf3))
+        s_enc = ~s_enc1 ++ ~s_enc2 ++ ~s_enc3
+        kauth = h(<~pw, h(~pw) ^ koprf>)
+        kenc = KDF(s_enc, kauth)
+        ksign1 = KDF(kauth, '1')
+        ksign2 = KDF(kauth, '2')
+        ksign3 = KDF(kauth, '3')
+        kvfy1 = pk(ksign1)
+        kvfy2 = pk(ksign2)
+        kvfy3 = pk(ksign3)
+        encrypted_secret = senc(~secret, kenc)  
+    in
+    [ Client_0($cid, ~pw, ~secret)
+    , Fr(~koprf1), Fr(~koprf2), Fr(~koprf3)
+    , Fr(~s_enc1), Fr(~s_enc2), Fr(~s_enc3)
+    , !Server($sid1), !Server($sid2), !Server($sid3) ]
+  --[ DISTINCT($sid1, $sid2, $sid3)
+    , ClientRegister($cid, ~pw, ~secret)
+    , SourceC(<$cid, ~koprf1, ~s_enc1, kvfy1>)
+    , SourceC(<$cid, ~koprf2, ~s_enc2, kvfy2>)
+    , SourceC(<$cid, ~koprf3, ~s_enc3, kvfy3>)
+    , SourceC(~s_enc1), SourceC(~s_enc2), SourceC(~s_enc3)
+    , SourceP(h(~pw))
+    , SourceD(ksign1), SourceD(ksign2), SourceD(ksign3)
+    , InvolvedServers(~pw, $sid1, $sid2, $sid3)
+    , SencShare(~pw, ~s_enc1, $sid1)
+    , SencShare(~pw, ~s_enc2, $sid2)
+    , SencShare(~pw, ~s_enc3, $sid3)
+    , Secret(~pw, 'pw', ~pw)
+    , Secret(~pw, 'koprf', koprf)
+    , Secret(~pw, 'kauth', kauth)
+    , Secret(~pw, 'senc', s_enc)
+    , Secret(~pw, 'kenc', kenc)
+    , Secret(~pw, 'secret', ~secret) ]->
+    [ Out(encrypted_secret)
+    , !BruteforceCandidate(encrypted_secret)
+    , !BruteforceCandidate(~secret) 
+    , !BruteforceCandidate(kenc)
+    , SCOut($cid, $sid1, <$cid, ~koprf1, ~s_enc1, kvfy1>)
+    , SCOut($cid, $sid2, <$cid, ~koprf2, ~s_enc2, kvfy2>)
+    , SCOut($cid, $sid3, <$cid, ~koprf3, ~s_enc3, kvfy3>)
+    , !BruteforceCandidate(kvfy1), !BruteforceCandidate(kvfy2), !BruteforceCandidate(kvfy3)
+    , !Client_1($cid, ~pw)
+    , !Factor(~koprf1), !Factor(~koprf2), !Factor(~koprf3)
+    ]
+
+rule server_register[color=#7793b5]:
+    [ !Server($sid)
+    , SCIn($client, $sid, <$cid, koprf_share, s_enc_share, kvfy>)
+    ]
+  --[ ServerAction() ]->
+    [ !Server_1($sid, $cid, koprf_share, s_enc_share, kvfy) ]
+
+
+rule client_reconstruct_phase1[color=#77b58d]:
+    [ !Client_1($cid, ~pw)
+    , Fr(~b)
+    , !Server($sid1), !Server($sid2), !Server($sid3) ]
+  --[ DISTINCT($sid1, $sid2, $sid3)
+    , ClientReconstructPhase1($cid, ~pw)
+    , BlindingFactor(~b)
+    , KMul(h(~pw) ^ ~b)
+    , SourceC(<$cid, h(~pw) ^ ~b>)
+    , InvolvedServers(~pw, $sid1, $sid2, $sid3) ]->
+    [ SCOut($cid, $sid1, <$cid, h(~pw) ^ ~b>)
+    , SCOut($cid, $sid2, <$cid, h(~pw) ^ ~b>)
+    , SCOut($cid, $sid3, <$cid, h(~pw) ^ ~b>)
+    , !BruteforceCandidate(h(~pw) ^ ~b)
+    , Client_2($cid, ~pw, $sid1, $sid2, $sid3, ~b)
+    , !Factor(~b) ]
+
+rule server_reconstruct_phase1[no_derivcheck, color=#7793b5]:
+    [ !Server_1($sid, $cid, koprf_share, s_enc_share, kvfy)
+    , SCIn($client, $sid, <$cid, bhpw>) 
+    ]
+  --[ ServerAction()
+    , ServerReconstructPhase1($sid)
+    , KMul(bhpw ^ koprf_share)
+    , SourceC(bhpw ^ koprf_share) ]->
+    [ SCOut($sid, $client, bhpw ^ koprf_share)
+    , Server_2($sid, $cid, s_enc_share, kvfy, bhpw) ]
+
+
+rule client_reconstruct_phase2[no_derivcheck, color=#77b58d]:
+    let
+        kauth = h(<~pw, padd(z1, padd(z2, z3)) ^ inv(~b)>)
+        ksign1 = KDF(kauth, '1')
+        ksign2 = KDF(kauth, '2')
+        ksign3 = KDF(kauth, '3')
+        B = h(~pw) ^ ~b
+        c1 = h(<$cid, $sid1, B>)
+        c2 = h(<$cid, $sid2, B>)
+        c3 = h(<$cid, $sid3, B>)
+        sig1 = revealSign(c1, ~r1, ksign1)
+        sig2 = revealSign(c2, ~r2, ksign2)
+        sig3 = revealSign(c3, ~r3, ksign3)
+    in 
+    [ Client_2($cid, ~pw, $sid1, $sid2, $sid3, ~b)
+    , SCIn($sid1, $cid, z1)
+    , SCIn($sid2, $cid, z2)
+    , SCIn($sid3, $cid, z3)
+    , Fr(~r1), Fr(~r2), Fr(~r3) ]
+  --[ ClientReconstructPhase2($cid, ~pw)
+    , Kauth($sid1, kauth)
+    , Kauth($sid2, kauth)
+    , Kauth($sid3, kauth)
+    , SourceC(<sig1, pk(~r1)>), SourceC(<sig2, pk(~r2)>), SourceC(<sig3, pk(~r3)>)
+    , SourceD(~r1), SourceD(~r2), SourceD(~r3) ]->
+    [ SCOut($cid, $sid1, <sig1, pk(~r1)>)
+    , SCOut($cid, $sid2, <sig2, pk(~r2)>)
+    , SCOut($cid, $sid3, <sig3, pk(~r3)>)
+    , !BruteforceCandidate(c1), !BruteforceCandidate(c2), !BruteforceCandidate(c3)
+    , !BruteforceCandidate(<sig1, pk(~r1)>)
+    , !BruteforceCandidate(<sig2, pk(~r2)>)
+    , !BruteforceCandidate(<sig3, pk(~r3)>)
+    , Client_3($cid, ~pw, kauth, $sid1, $sid2, $sid3) ]
+    
+rule server_reconstruct_phase2[color=#7793b5]:
+    let
+        c = h(<$client, $sid, bhpw>)
+    in
+    [ Server_2($sid, $cid, s_enc_share, kvfy, bhpw)
+    , SCIn($client, $sid, <sig, R>)
+    ]
+  --[ REVEAL_VERIFY(sig, c, R, kvfy)
+    , ServerAction() ]->
+    [ SCOut($sid, $client, s_enc_share)
+    ]
+
+
+rule client_reconstruct_finish[color=#77b58d]:
+    let
+        s_enc = s_enc1 ++ s_enc2 ++ s_enc3
+        kenc = KDF(s_enc, kauth)
+        secret = sdec(encrypted_secret, kenc)
+    in
+    [ Client_3($cid, ~pw, kauth, $sid1, $sid2, $sid3)
+    , SCIn($sid1, $cid, s_enc1)
+    , SCIn($sid2, $cid, s_enc2)
+    , SCIn($sid3, $cid, s_enc3)
+    , In(encrypted_secret) ]
+  --[ ClientReconstructFinish($cid, ~pw, secret) ]->
+    []
+
+
+restriction servers_offline:
+    "All #i #j. PQAdversaryAction()@#i & ServerAction()@#j ==> #j < #i"
+
+
+lemma executability:
+    exists-trace "
+      not (Ex #i. AdversaryAction()@#i)
+      &
+      (All cid pw1 pw2 secret1 secret2 #i #j.
+        ClientRegister(cid, pw1, secret1)@#i & ClientRegister(cid, pw2, secret2)@#j ==> #i = #j
+      ) &
+      (All cid pw1 pw2 #i #j. ClientReconstructPhase1(cid, pw1)@#i & ClientReconstructPhase1(cid, pw2)@#j ==> #i = #j)
+      &
+      (All sid #i #j. ServerReconstructPhase1(sid)@#i & ServerReconstructPhase1(sid)@#j ==> #i = #j)
+      &
+      (All id sid1 sid2 sid3 #i id2 sid4 sid5 sid6 #j.
+        InvolvedServers(id, sid1, sid2, sid3)@#i & InvolvedServers(id2, sid4, sid5, sid6)@#j
+          ==> id = id2 & sid1 = sid4 & sid2 = sid5 & sid3 = sid6
+      ) &
+      Ex cid pw secret #i #j #k #l.
+      ( ClientRegister(cid, pw, secret)@#i 
+      & ClientReconstructPhase1(cid, pw)@#j
+      & ClientReconstructPhase2(cid, pw)@#k
+      & ClientReconstructFinish(cid, pw, secret)@#l
+      )
+    "
+
+
+lemma post_quantum_attack:
+    exists-trace "
+      (All cid pw1 pw2 secret1 secret2 #i #j.
+        ClientRegister(cid, pw1, secret1)@#i & ClientRegister(cid, pw2, secret2)@#j ==> #i = #j
+      ) &
+      (All cid pw1 pw2 #i #j. ClientReconstructPhase1(cid, pw1)@#i & ClientReconstructPhase1(cid, pw2)@#j ==> #i = #j)
+      & 
+      (All id sid1 sid2 sid3 #i id2 sid4 sid5 sid6 #j.
+        InvolvedServers(id, sid1, sid2, sid3)@#i & InvolvedServers(id2, sid4, sid5, sid6)@#j
+          ==> id = id2 & sid1 = sid4 & sid2 = sid5 & sid3 = sid6
+      ) &
+      Ex id pw koprf kauth #i #j #k #l #m #n.
+          Secret(id, 'pw', pw)@#i & K(pw)@#j
+        & Secret(id, 'koprf', koprf)@#k & K(koprf)@#l
+        & Secret(id, 'kauth', kauth)@#m & K(kauth)@#n
+        & not (Ex sid1 sid2 sid3 #o #p #q #r.
+            InvolvedServers(id, sid1, sid2, sid3)@#o
+          & !Compromised(sid1)@#p & !Compromised(sid2)@#q & !Compromised(sid3)@#r
+          )
+    "
+
+lemma pw_pre_quantum_secrecy:
+    "All id pw #i. Secret(id, 'pw', pw)@#i
+      ==> (not Ex #j. K(pw)@#j)
+      | (Ex sid1 sid2 sid3 #j #k #l #m. InvolvedServers(id, sid1, sid2, sid3)@#j
+          & !Compromised(sid1)@#k & !Compromised(sid2)@#l & !Compromised(sid3)@#m
+        )
+      | (Ex #j #k. K(pw)@#j & PQAdversaryAction()@#k & #k < #j)"
+
+lemma secrecy:
+    "All id secret #i. Secret(id, 'secret', secret)@#i
+      ==> (not Ex #j. K(secret)@#j)
+      | (Ex sid1 sid2 sid3 #j #k #l #m. InvolvedServers(id, sid1, sid2, sid3)@#j
+          & !Compromised(sid1)@#k & !Compromised(sid2)@#l & !Compromised(sid3)@#m
+        )"
+
+
+end

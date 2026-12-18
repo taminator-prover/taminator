@@ -1,0 +1,4 @@
+pydantic-ai-slim[openai,anthropic]>=2.66
+pyyaml>=6
+lark[interegular]>=1.2
+genai-prices>=0.3.0          # UpdatePrices: current model prices

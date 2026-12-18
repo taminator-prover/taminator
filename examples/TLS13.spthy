@@ -1,0 +1,2706 @@
+
+
+theory TLS_13_lemmas
+begin
+
+builtins: diffie-hellman, hashing, symmetric-encryption, signing
+
+functions: Expand/3, Extract/2, hmac/1, mac/1, mask/2, unmask/2
+
+equations: unmask(mask(x, y), y) = x, unmask(mask(x, y), x) = y
+
+axiom Eq_check_succeed: "All x y #i. Eq(x,y) @ i ==> x = y"
+axiom Neq_check_succeed: "All x y #i. Neq(x,y) @ i ==> not (x = y)"
+
+axiom one_ltk:
+  "All A x y #i #j.
+    GenLtk(A, x)@i & GenLtk(A, y)@j ==> #i = #j"
+
+axiom one_role_per_actor:
+    "All actor tid tid2 role role2 #i #j. Start(tid, actor, role)@i & Start(tid2, actor, role2)@j
+        ==> role = role2"
+
+rule Register_pk:
+  [ Fr(~ltkA) ]--[ GenLtk($A, ~ltkA), HonestUse(~ltkA)
+  ]->
+  [ !Ltk($A, ~ltkA), !Pk($A, pk(~ltkA)), Out(pk(~ltkA)) ]
+
+rule Reveal_Ltk:
+  [ !Ltk($A, ~ltkA) ] --[ RevLtk($A) ]-> [ Out(~ltkA) ]
+
+rule client_hello:
+let
+     messages = '0'
+res_psk = '0'
+nc = '0'
+ns = '0'
+g = '0'
+sg = '0'
+hrr = '0'
+x = '0'
+y = '0'
+gx = '0'
+gy = '0'
+gxy = '0'
+psk_ke_mode = 'na'
+psk_id = '0'
+edi = '0'
+es = '0'
+hs = '0'
+ms = '0'
+cats = '0'
+sats = '0'
+hs_keyc = '0'
+hs_keys = '0'
+auth_status = <'0', '0'>
+ems = '0'
+rms = '0'
+cert_req = '0'
+
+    C = $C
+
+    S = $S
+
+    nc = ~nc
+
+    tid = nc
+
+    g1 = $g1
+    g2 = $g2
+    sg = <g1, g2>
+    client_sg = <g1, g2>
+    g = g1
+    x = ~x
+    gx = g^x
+
+    messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<<'43','0x0304'>,<'10',client_sg>,<'13',$sig_algs>,<'40',g,gx> > >>
+    es = Extract(res_psk, '0')
+in
+    [ Fr(nc),
+      Fr(x)
+    ]
+  --[ C0(tid),
+      Start(tid, C, 'client'),
+      RIdentity(tid, C, 'client', <C>),
+      Neq(g1, g2),
+      DH(tid, C, x),
+      HonestUse(~x),
+      HonestUse(gx)
+    ]->
+    [
+      F_State_C1(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      DHExp(x, tid, C),
+      Out(<'1','0x0303',nc,'0',$cipher_suites,'0',<<'43','0x0304'>,<'10',client_sg>,<'13',$sig_algs>,<'40',g,gx> > >)
+    ]
+
+rule recv_hello_retry_request:
+let
+    g1 = $g1
+    g2 = $g2
+    p_sg = <g1, g2>
+    p_g = g1
+    p_hrr = '0'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    hrr = 'hrr'
+    new_g = g2
+    g = g2
+    client_sg = <g1, g2>
+
+    C = $C
+    S = $S
+
+    new_x = ~new_x
+    x = new_x
+    gx = g^x
+
+    psk_ke_mode = 'na'
+    auth_status = <'0', '0'>
+
+    messages = <messages, <'6',    '0x0303',    <<'40',new_g>> >>
+    messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<<'43','0x0304'>,<'10',client_sg>,<'13',$sig_algs>,<'40',g,gx> > >>
+    es = Extract(res_psk, '0')
+in
+    [ F_State_C1(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      Fr(new_x),
+      In(<'6',    '0x0303',    <<'40',new_g>> >),
+      DHExp(p_x, tid, C)
+    ]
+  --[ C1_retry(tid),
+      Neq(g1, g2),
+      Instance(tid, C, 'client'),
+      DeleteDH(tid, C, p_x),
+      DH(tid, C, x)
+    ]->
+    [ Out(<'1','0x0303',nc,'0',$cipher_suites,'0',<<'43','0x0304'>,<'10',client_sg>,<'13',$sig_algs>,<'40',g,gx> > >),
+      DHExp(x, tid, C),
+      F_State_C1(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_server_hello:
+let
+    p_g = $g
+    p_x = ~x
+
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    ns = new_ns
+    gy = new_gy
+
+    C = $C
+    S = $S
+
+    gy = g^new_y
+
+    gxy = gy^x
+
+    psk_ke_mode = 'na'
+    auth_status = <'0', '0'>
+
+    messages = <messages, <'2',  '0x0303',  ns,  $cipher_suite,  <<'13',$sig_algs>,<'40',g,gy>> >>
+in
+    [ F_State_C1(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(<'2',  '0x0303',  ns,  $cipher_suite,  <<'13',$sig_algs>,<'40',g,gy>> >)
+    ]
+  --[ C1(tid),
+      Instance(tid, C, 'client'),
+      Neq(gy, g),
+      Neq(gxy, g),
+      DHChal(g, x, new_y, gx, gy, gxy),
+      RNonces(tid, C, 'client', <nc,ns>)
+    ]->
+    [
+      F_State_C2a(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule client_gen_keys:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    hs = Extract(gxy, es)
+    ms = Extract('0', hs)
+
+    hs_keyc = Expand(Expand(hs, <'clienthts', <h(messages)>>, '32'), <'kshe_wk', '0'>, '32')
+    hs_keys = Expand(Expand(hs, <'serverhts', <h(messages)>>, '32'), <'kshe_wk', '0'>, '32')
+
+in
+    [ F_State_C2a(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      DHExp(x, tid, C)
+    ]
+  --[ C2a(tid),
+      Instance(tid, C, 'client'),
+      RMS(tid, C, 'client', <ms>),
+      RHS(tid, C, 'client', <hs>),
+      DeleteDH(tid, C, x)
+    ]->
+    [
+      F_State_C2b(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_encrypted_extensions:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    messages = <messages, <'8',$exts>>
+
+in
+    [ F_State_C2b(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(senc{<'8',$exts>}hs_keys)
+    ]
+  --[ C2b(tid),
+      Instance(tid, C, 'client')
+    ]->
+    [ F_State_C2c(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_certificate_request:
+let
+    p_psk_ke_mode ='na'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    certificate_request_context = '0' 
+    cert_req = '1'
+    messages = <messages,  <'13',  certificate_request_context,  $certificate_extensions >>
+
+in
+    [ F_State_C2c(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(senc{ <'13',  certificate_request_context,  $certificate_extensions >}hs_keys)
+    ]
+  --[ C2c_req(tid),
+      Instance(tid, C, 'client')
+    ]->
+    [ F_State_C2d(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule skip_recv_certificate_request:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+    cert_req = '0'
+in
+    [ F_State_C2c(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ C2c(tid),
+      Instance(tid, C, 'client')
+    ]->
+    [ F_State_C2d(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_server_auth:
+let
+    p_psk_ke_mode = 'na'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    certificate_request_context = '0'
+    certificate = pk(~ltkS)
+    messages = <messages, <'11',certificate_request_context,certificate>>
+    sig_messages = <'server_cv', <h(messages)>>
+
+    messages = <messages, <'15',  signature >>
+
+    exp_verify_data = hmac(Expand(Expand(hs, <'serverhts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+
+    cats = Expand(ms, <'clientats', <h(messages)>>, '32')
+    sats = Expand(ms, <'serverats', <h(messages)>>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+    ems = Expand(ms, <'ems', <h(messages)>>, '32')
+
+    auth_status = <'0', 'auth'>
+in
+    [ F_State_C2d(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      !Pk(S, pk(~ltkS)),
+      In(senc{<'11',certificate_request_context,certificate>, <'15',  signature >, <'20',verify_data>}hs_keys)
+    ]
+  --[ C2d(tid),
+      Instance(tid, C, 'client'),
+      Eq(psk_ke_mode, 'na'),
+      Eq(verify(signature, sig_messages, pk(~ltkS)), true),
+      Eq(verify_data, exp_verify_data),
+      RMode(tid, C, 'client', <psk_ke_mode>),
+      CIdentity(tid, C, 'client', <<S,auth_status>>),
+      CHS(tid, C, 'client', <hs>),
+      CTranscript(tid, C, 'client', <messages>),
+      CNonces(tid, C, 'client', <nc,ns>)
+    ]->
+    [ F_State_C3(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys)
+    ]
+
+rule client_auth:
+let
+    p_cert_req = '0'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    verify_data = hmac(Expand(Expand(hs, <'clienthts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+
+    rms = Expand(ms, <'rms', <h(messages)>>, '32')
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+
+    [ F_State_C3(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ C3(tid),
+      Instance(tid, C, 'client'),
+      RTranscript(tid, C, 'client', <messages>),
+      RHSMS(tid, C, 'client', <hs,ms>),
+      RRMS(tid, C, 'client', <S,rms,messages>),
+      RMode(tid, C, 'client', <psk_ke_mode>),
+      SessionKey(tid, C, S, auth_status, <app_keyc, app_keys>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      Out(senc{<'20',verify_data>}hs_keyc),
+      SendStream(tid, C, S, auth_status, app_keyc)
+    ]
+
+rule client_auth_cert:
+let
+    p_cert_req = '1'
+    p_psk_ke_mode = 'na'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    certificate_request_context = '0' 
+    certificate = pk(~ltkC)
+    messages = <p_messages, <'11',certificate_request_context,certificate>>
+
+    signature = sign{<'client_cv', <h(messages)>>}~ltkC
+    messages = <messages, <'15',  signature >>
+
+    verify_data = hmac(Expand(Expand(hs, <'clienthts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+    messages = <messages, <'20',verify_data>>
+
+    rms = Expand(ms, <'rms', <h(messages)>>, '32')
+
+    cert_req = '0'
+
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+
+    auth_status = <'auth', 'auth'>
+in
+
+    [ F_State_C3(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, C, S, p_auth_status, app_keys),
+      !Ltk(C, ~ltkC)
+    ]
+  --[ C3_cert(tid),
+      Instance(tid, C, 'client'),
+      UseLtk(~ltkC, signature),
+      RHSMS(tid, C, 'client', <hs,ms>),
+      RTranscript(tid, C, 'client', <messages>),
+      RRMS(tid, C, 'client', <S,rms,messages>),
+      RMode(tid, C, 'client', <psk_ke_mode>),
+      SessionKey(tid, C, S, auth_status, <app_keyc, app_keys>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      Out(senc{<'11',certificate_request_context,certificate>, <'15',  signature >, <'20',verify_data>}hs_keyc),
+      SendStream(tid, C, S, auth_status, app_keyc),
+      RecvStream(tid, C, S, auth_status, app_keys)
+    ]
+
+rule start_server:
+let
+    C = $C
+    S = $S
+
+     messages = '0'
+res_psk = '0'
+nc = '0'
+ns = '0'
+g = '0'
+sg = '0'
+hrr = '0'
+x = '0'
+y = '0'
+gx = '0'
+gy = '0'
+gxy = '0'
+psk_ke_mode = 'na'
+psk_id = '0'
+edi = '0'
+es = '0'
+hs = '0'
+ms = '0'
+cats = '0'
+sats = '0'
+hs_keyc = '0'
+hs_keys = '0'
+auth_status = <'0', '0'>
+ems = '0'
+rms = '0'
+cert_req = '0'
+
+    tid = ~tid
+    sg = $g
+in
+    [ Fr(tid)
+    ]
+  --[ Start(tid, S, 'server'),
+      RIdentity(tid, S, 'server', <S>)
+    ]->
+    [
+      F_State_S0(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_client_hello:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    psk_ke_mode = 'na'
+    g1 = $g1
+    g2 = $g2
+    client_sg = <g1, g2>
+    nc = new_nc
+    gx = new_gx
+    g = $new_g
+    gx = g^new_x
+
+    C = $C
+
+    S = $S
+
+    ns = ~new_ns
+
+    messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<<'43','0x0304'>,<'10',client_sg>,<'13',$sig_algs>,<'40',g,gx> > >>
+
+    psk_ke_mode = 'na'
+
+in
+    [ In(<'1','0x0303',nc,'0',$cipher_suites,'0',<<'43','0x0304'>,<'10',client_sg>,<'13',$sig_algs>,<'40',g,gx> > >),
+      Fr(ns),
+      F_State_S0(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ S0(tid),
+      Neq(g1, g2)
+    ]->
+    [
+      F_State_S1(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule hello_retry_request:
+let
+    p_hrr = '0'
+    p_sg = $p_sg
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    hrr = 'hrr'
+    new_g = sg
+    g = sg
+
+    C = $C
+    S = $S
+
+    messages = <messages, <'6',    '0x0303',    <<'40',new_g>> >>
+
+in
+    [ F_State_S1(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ S1_retry(tid),
+      Neq(p_g, sg),
+      Instance(tid, S, 'server')
+    ]->
+    [ Out(<'6',    '0x0303',    <<'40',new_g>> >),
+      F_State_S0(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule server_hello:
+let
+    p_g = $p_g
+    p_gx = p_g^some_x
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    psk_ke_mode = 'na'
+    auth_status = <'0', '0'>
+
+    C = $C
+    S = $S
+
+    y = ~y
+    gy = g^y
+    gxy = gx^y
+
+    es = Extract(res_psk, '0')
+    messages = <messages, <'2',  '0x0303',  ns,  $cipher_suite,  <<'13',$sig_algs>,<'40',g,gy>> >>
+in
+    [ F_State_S1(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      Fr(y)
+    ]
+  --[ S1(tid),
+      Eq(g, sg),
+      Neq(gx, g),
+      Neq(gxy, g),
+      Instance(tid, S, 'server'),
+      RNonces(tid, S, 'server', <nc,ns>),
+      DHChal(g, some_x, y, gx, gy, gxy),
+      DH(tid, S, y)
+    ]->
+    [
+      F_State_S2a(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      DHExp(y, tid, S),
+      Out(<'2',  '0x0303',  ns,  $cipher_suite,  <<'13',$sig_algs>,<'40',g,gy>> >)
+    ]
+
+rule server_gen_keys:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    hs = Extract(gxy, es)
+    ms = Extract('0', hs)
+
+    hs_keys = Expand(Expand(hs, <'serverhts', <h(messages)>>, '32'), <'kshe_wk', '0'>, '32')
+    hs_keyc = Expand(Expand(hs, <'clienthts', <h(messages)>>, '32'), <'kshe_wk', '0'>, '32')
+in
+    [ F_State_S2a(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      DHExp(y, tid, S)
+    ]
+  --[ S2a(tid),
+      Extract('0', hs),
+      Instance(tid, S, 'server'),
+      RHS(tid, S, 'server', <hs>),
+      RMS(tid, S, 'server', <ms>),
+      DeleteDH(tid, S, y)
+   ]->
+    [ F_State_S2b(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule encrypted_extensions:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    messages = <messages, <'8',$exts>>
+in
+    [ F_State_S2b(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ S2b(tid),
+      Instance(tid, S, 'server')
+    ]->
+    [ F_State_S2c(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      Out(senc{<'8',$exts>}hs_keys)
+    ]
+
+rule certificate_request:
+let
+    p_psk_ke_mode = 'na'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    certificate_request_context = '0' 
+    cert_req = '1' 
+    messages = <messages,  <'13',  certificate_request_context,  $certificate_extensions >>
+in
+    [ F_State_S2c(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ S2c_req(tid),
+      Instance(tid, S, 'server'),
+      RCertReqCtxt(tid, S, 'server', <certificate_request_context>)
+    ]->
+    [ F_State_S2d(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      Out(senc{ <'13',  certificate_request_context,  $certificate_extensions >}hs_keys)
+    ]
+
+rule skip_certificate_request:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    cert_req = '0'
+
+    S = $S
+    C = $C
+in
+    [ F_State_S2c(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ S2c(tid),
+      Instance(tid, S, 'server')
+    ]->
+    [ F_State_S2d(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule server_auth:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    certificate_request_context = '0'
+    certificate = pk(~ltkS)
+    messages = <messages, <'11',certificate_request_context,certificate>>
+    signature = sign{<'server_cv', <h(messages)>>}~ltkS
+
+    messages = <messages, <'15',  signature >>
+
+    verify_data = hmac(Expand(Expand(hs, <'serverhts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+    ems = Expand(ms, <'ems', <h(messages)>>, '32')
+    cats = Expand(ms, <'clientats', <h(messages)>>, '32')
+    sats = Expand(ms, <'serverats', <h(messages)>>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+
+    auth_status = <'auth', '0'>
+in
+    [ F_State_S2d(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      !Ltk(S, ~ltkS)
+    ]
+  --[ S2d(tid),
+      Instance(tid, S, 'server'),
+      Eq(psk_ke_mode, 'na'),
+      UseLtk(~ltkS, signature),
+      RTranscript(tid, S, 'server', <messages>)
+    ]->
+    [ F_State_S3(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      Out(senc{<'11',certificate_request_context,certificate>, <'15',  signature >, <'20',verify_data>}hs_keys)
+    ]
+
+rule recv_client_auth:
+let
+    p_cert_req = '0'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    exp_verify_data = hmac(Expand(Expand(hs, <'clienthts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+
+    rms = Expand(ms, <'rms', <h(messages)>>, '32')
+
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+    [ F_State_S3(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(senc{<'20',verify_data>}hs_keyc)
+    ]
+  --[ S3(tid),
+      Instance(tid, S, 'server'),
+      Eq(verify_data, exp_verify_data),
+      RMode(tid, S, 'server', <psk_ke_mode>),
+      CIdentity(tid, S, 'server', <C,auth_status>),
+      CHS(tid, S, 'server', <hs>),
+      RHSMS(tid, S, 'server', <hs,ms>),
+      RRMS(tid, S, 'server', <C,rms,messages>),
+      CTranscript(tid, S, 'server', <messages>),
+      CNonces(tid, S, 'server', <nc,ns>),
+      SessionKey(tid, S, C, auth_status, <app_keys, app_keyc>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, S, C, auth_status, app_keyc)
+    ]
+
+rule recv_client_auth_cert:
+let
+    p_cert_req = '1'
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    certificate = pk(~ltkC)
+    certificate_request_context ='0' 
+    messages = <messages, <'11',certificate_request_context,certificate>>
+
+    sig_messages = <'client_cv', <h(messages)>>
+    messages = <messages, <'15',  signature >>
+
+    exp_verify_data = hmac(Expand(Expand(hs, <'clienthts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+    rms = Expand(ms, <'rms', <h(messages)>>, '32')
+
+    cert_req = '0'
+    auth_status = <'auth', 'auth'>
+
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+    [ F_State_S3(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      !Pk(C, pk(~ltkC)),
+      SendStream(tid, S, C, p_auth_status, app_keys),
+      In(senc{<'11',certificate_request_context,certificate>, <'15',  signature >, <'20',verify_data>}hs_keyc)
+    ]
+  --[ S3_cert(tid),
+      Instance(tid, S, 'server'),
+      Eq(verify(signature, sig_messages, pk(~ltkC)), true),
+      Eq(verify_data, exp_verify_data),
+      RMode(tid, S, 'server', <psk_ke_mode>),
+      CIdentity(tid, S, 'server', <C,auth_status>),
+      CHS(tid, S, 'server', <hs>),
+      RHSMS(tid, S, 'server', <hs,ms>),
+      RRMS(tid, S, 'server', <C,rms,messages>),
+      CTranscript(tid, S, 'server', <messages>),
+      SessionKey(tid, S, C, auth_status, <app_keys, app_keyc>),
+      CNonces(tid, S, 'server', <nc,ns>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      RecvStream(tid, S, C, auth_status, app_keyc)
+    ]
+
+rule client_hello_psk:
+let
+     messages = '0'
+res_psk = '0'
+nc = '0'
+ns = '0'
+g = '0'
+sg = '0'
+hrr = '0'
+x = '0'
+y = '0'
+gx = '0'
+gy = '0'
+gxy = '0'
+psk_ke_mode = 'na'
+psk_id = '0'
+edi = '0'
+es = '0'
+hs = '0'
+ms = '0'
+cats = '0'
+sats = '0'
+hs_keyc = '0'
+hs_keys = '0'
+auth_status = <'0', '0'>
+ems = '0'
+rms = '0'
+cert_req = '0'
+
+    edi = <'42','0'>
+
+    res_psk = p_res_psk
+    auth_status = p_auth_status
+    psk_id = ticket
+    psk_ke_mode = <'0', '1'>     obfuscated_ticket_age = mask(ticket_age_add, $ticket_age)
+    identities = <<ticket, obfuscated_ticket_age>>
+
+    C = $C
+
+    S = $S
+
+    nc = ~nc
+
+    tid = nc
+
+    g1 = $g1
+    g2 = $g2
+    sg= <g1, g2>
+    client_sg = <g1, g2>
+
+    g = g1
+    x = ~x
+    gx = g^x
+
+    es = Extract(res_psk, '0')
+    binder = '0'
+    binder_messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >>
+    binder = hmac(Expand(Expand(es, <<psk_type, 'pbk'>>, '32'), <binder, '0'>, '32'), h(binder_messages))
+    messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >>
+
+    ead_keyc = Expand(Expand(es, <'cets', <h(messages)>>, '32'), <'eadke_wk', '0'>, '32')
+in
+    [ Fr(nc),
+      Fr(x),
+      !ClientPSK(C, S, p_res_psk, p_auth_status, <'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >, psk_type)
+    ]
+  --[ C0_PSK(tid),
+      Start(tid, C, 'client'),
+      RPSK(tid, C, 'client', <S,p_res_psk,p_auth_status>),
+      Neq(p_res_psk, '0'),
+      DH(tid, C, x)
+    ]->
+    [
+      F_State_C1(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      F_CachePSK(tid,S,p_res_psk,p_auth_status,<'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >,psk_type),
+      EarlySendStream(tid, C, S, auth_status, ead_keyc, edi),
+      DHExp(x, tid, C),
+      Out(<'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >)
+    ]
+
+rule recv_hello_retry_request_psk:
+let
+    g1 = $g1
+    g2 = $g2
+    p_sg = <g1, g2>
+    p_g = g1
+    p_hrr = '0'
+
+    p_psk_ke_mode = <'0', '1'>
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    res_psk = p_res_psk
+    auth_status = p_auth_status
+    psk_id = ticket
+    psk_ke_mode = <'0', '1'>     obfuscated_ticket_age = mask(ticket_age_add, '1')
+    identities = <<ticket, obfuscated_ticket_age>>
+    edi = '0'
+
+    hrr = 'hrr'
+    new_g = g2
+    g = g2
+    client_sg = <g1, g2>
+
+    C = $C
+    S = $S
+
+    new_nc = ~new_nc
+    new_x = ~new_x
+    x = new_x
+    gx = g^x
+    nc = new_nc
+
+    es = Extract(res_psk, '0')
+    messages = <messages, <'6',    '0x0303',    <<'40',new_g>> >>
+    tmp_messages = messages
+    binder = '0'
+    binder_messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >>
+    binder = hmac(Expand(Expand(es, <<psk_type, 'pbk'>>, '32'), <binder, '0'>, '32'), h(binder_messages))
+    messages = <tmp_messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >>
+in
+    [ F_State_C1(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      F_CachePSK(tid,S,p_res_psk,p_auth_status,<'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >,psk_type),
+      Fr(new_nc),
+      Fr(new_x),
+      DHExp(p_x, tid, C),
+      In(<'6',    '0x0303',    <<'40',new_g>> >)
+    ]
+  --[ C1_retry_PSK(tid),
+      Neq(g1, g2),
+      Instance(tid, C, 'client'),
+      RPSK(tid, C, 'client', <S,p_res_psk,p_auth_status>),
+      DeleteDH(tid, C, p_x),
+      DH(tid, C, x)
+    ]->
+    [ Out(<'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >),
+      DHExp(x, tid, C),
+      F_State_C1(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_server_hello_psk_dhe:
+let
+    p_g = $g
+    p_x = ~x
+    p_psk_ke_mode = <'0', '1'>
+    p_psk_id = ~ticket
+
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    ns = new_ns
+    gy = new_gy
+
+    psk_ke_mode = '1'
+
+    C = $C
+    S = $S
+
+    gy = g^new_y
+
+    gxy = gy^x
+
+    identity = psk_id
+
+    messages = <messages, <'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'40',g,gy>,  <'41','0'>,  edi > >>
+in
+    [ F_State_C1(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(<'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'40',g,gy>,  <'41','0'>,  edi > >)
+    ]
+  --[ C1_PSK_DHE(tid),
+      Neq(gy, g),
+      Instance(tid, C, 'client'),
+      DHChal(g, x, new_y, gx, gy, gxy),
+      RNonces(tid, C, 'client', <nc,ns>)
+    ]->
+    [
+      F_State_C2a(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_server_hello_psk:
+let
+    p_psk_ke_mode = <'0', '1'>
+
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    ns = new_ns
+
+    psk_ke_mode = '0'
+
+    C = $C
+    S = $S
+
+    identity = psk_id
+
+    messages = <p_messages, <'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'41','0'>,  edi > >>
+in
+    [ F_State_C1(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(<'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'41','0'>,  edi > >)
+    ]
+  --[ C1_PSK(tid),
+      Instance(tid, C, 'client'),
+      RNonces(tid, C, 'client', <nc,ns>)
+    ]->
+    [
+      F_State_C2a(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req )
+    ]
+
+rule recv_server_auth_psk:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    exp_verify_data = hmac(Expand(Expand(hs, <'serverhts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+
+    cats = Expand(ms, <'clientats', <h(messages)>>, '32')
+    sats = Expand(ms, <'serverats', <h(messages)>>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+    ems = Expand(ms, <'ems', <h(messages)>>, '32')
+in
+    [ F_State_C2d(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(senc{<'20',verify_data>}hs_keys)
+    ]
+  --[ C2d_PSK(tid),
+      Neq(p_psk_ke_mode, 'na'),
+      Instance(tid, C, 'client'),
+      Eq(verify_data, exp_verify_data),
+      RMode(tid, C, 'client', <psk_ke_mode>),
+      CIdentity(tid, C, 'client', <<S,auth_status>>),
+      CHS(tid, C, 'client', <hs>),
+      CNonces(tid, C, 'client', <nc,ns>),
+      CTranscript(tid, C, 'client', <messages>)
+    ]->
+    [ F_State_C3(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys)
+    ]
+
+rule recv_client_hello_psk:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    nc = new_nc
+    g1 = $g1
+    g2 = $g2
+    client_sg = <g1, g2>
+    nc = new_nc
+    gx = new_gx
+    g = $new_g
+    gx = g^new_x
+
+    ticket_age_add = ~ticket_age_add
+    ticket = ~ticket
+    res_psk = psk_res_psk
+    auth_status = psk_auth_status
+    identities = <<ticket, obfuscated_ticket_age>>
+    ticket_age = unmask(obfuscated_ticket_age, ticket_age_add)
+    psk_id = ticket
+    psk_ke_mode = <'0', '1'>     edi = new_edi
+
+    C = $C
+
+    S = $S
+
+    ns = ~ns
+
+    es = Extract(res_psk, '0')
+
+    tmp_binder = binder
+    binder = '0'
+    binder_messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >>
+    binder_check = hmac(Expand(Expand(es, <<psk_type, 'pbk'>>, '32'), <binder, '0'>, '32'), h(binder_messages))
+    binder = tmp_binder
+    messages = <messages, <'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >>
+
+    ead_keyc = Expand(Expand(es, <'cets', <h(messages)>>, '32'), <'eadke_wk', '0'>, '32')
+in
+    [ F_State_S0(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      In(<'1','0x0303',nc,'0',$cipher_suites,'0',<   <'43','0x0304'>,  <'10',client_sg>,  <'40',g,gx>,  <'45',psk_ke_mode>,  edi,  <'41',identities,<binder>> > >),
+      Fr(ns),
+      !ServerPSK(S, C, psk_res_psk, psk_auth_status, <'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >, psk_type)
+    ]
+  --[ S0_PSK(tid),
+      Neq(g1, g2),
+      Eq(unmask(obfuscated_ticket_age, ticket_age_add), '1'),
+      Eq(binder_check, binder),
+      RPSK(tid, S, 'server', <C,psk_res_psk,psk_auth_status>),
+      Neq(psk_res_psk, '0')
+    ]->
+    [
+      F_State_S1(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      EarlyRecvStream(tid, S, C, auth_status, ead_keyc, edi)
+    ]
+
+rule server_hello_psk_dhe:
+let
+    p_g = $g
+    p_gx = p_g^some_x
+    p_psk_ke_mode = <'0', '1'>     p_ns = ~ns
+    p_psk_id = ~ticket
+
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    psk_ke_mode = '1'
+
+    C = $C
+    S = $S
+
+    y = ~y
+    gy = g^y
+    gxy = gx^y
+
+    identity = psk_id
+
+    es = Extract(res_psk, '0')
+
+    messages = <messages, <'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'40',g,gy>,  <'41','0'>,  edi > >>
+in
+    [ F_State_S1(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      Fr(y)
+    ]
+  --[ S1_PSK_DHE(tid),
+      Neq(gx, g),
+      Neq(x, inv(y)),
+      Instance(tid, S, 'server'),
+      DHChal(g, some_x, y, gx, gy, gxy),
+      RNonces(tid, S, 'server', <nc,ns>),
+      DH(tid, S, y)
+    ]->
+    [
+      F_State_S2a(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      DHExp(y, tid, S),
+      Out(<'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'40',g,gy>,  <'41','0'>,  edi > >)
+    ]
+
+rule server_hello_psk:
+let
+    p_psk_ke_mode = <'0', '1'>
+    p_ns = ~ns
+    p_psk_id = ~ticket
+
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    psk_ke_mode = '0'
+
+    C = $C
+    S = $S
+
+    es = Extract(res_psk, '0')
+    messages = <messages, <'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'41','0'>,  edi > >>
+
+    y = ~y_ignored
+in
+    [ F_State_S1(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      Fr(y)
+    ]
+  --[ S1_PSK(tid),
+      Instance(tid, S, 'server'),
+      RNonces(tid, S, 'server', <nc,ns>),
+      DH(tid, S, y)
+    ]->
+    [
+      F_State_S2a(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      DHExp(y, tid, S),
+      Out(<'2',  '0x0303',  ns,  $cipher_suite,  <   <'13',$sig_algs>,  <'41','0'>,  edi > >)
+    ]
+
+rule server_auth_psk:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    verify_data = hmac(Expand(Expand(hs, <'serverhts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = <messages, <'20',verify_data>>
+
+    cats = Expand(ms, <'clientats', <h(messages)>>, '32')
+    sats = Expand(ms, <'serverats', <h(messages)>>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+    ems = Expand(ms, <'ems', <h(messages)>>, '32')
+
+in
+    [ F_State_S2d(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req )
+    ]
+  --[ S2d_PSK(tid),
+      Neq(p_psk_ke_mode, 'na'),
+      Instance(tid, S, 'server'),
+      RTranscript(tid, S, 'server', <messages>)
+    ]->
+    [ F_State_S3(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      Out(senc{<'20',verify_data>}hs_keys)
+    ]
+
+rule send:
+    [ SendStream(~tid, $actor, $peer, auth_status, app_key_out),
+      Fr(~data)
+    ]
+  --[ Send(~tid),
+      SendData(~tid, $actor, $peer, auth_status, ~data)
+    ]->
+    [ SendStream(~tid, $actor, $peer, auth_status, app_key_out),
+      Out(senc{<~data, '23'>}app_key_out)
+    ]
+
+rule recv:
+    [ RecvStream(~tid, $actor, $peer, auth_status, app_key_in),
+      In(senc{<data, '23'>}app_key_in)
+    ]
+  --[ Recv(~tid),
+      RecvData(~tid, $actor, $peer, auth_status, data)
+    ]->
+    [
+      RecvStream(~tid, $actor, $peer, auth_status, app_key_in)
+    ]
+
+rule end_early_data:
+let
+    C = $C
+    S = $S
+in
+    [ EarlySendStream(tid, C, S, auth_status, ead_keyc, <'42','0'>)
+    ]
+  --[
+      C_EndZeroRTT(tid)
+    ]->
+    [
+      Out(senc{<'1', '21'>}ead_keyc)
+    ]
+rule recv_end_early_data:
+let
+    C = $C
+    S = $S
+in
+    [ EarlyRecvStream(tid, S, C, auth_status, ead_keyc, <'42','0'>),
+      In(senc{<'1', '21'>}ead_keyc)
+    ]
+  --[
+      S_RecvEndZeroRTT(tid)
+    ]->
+    [
+    ]
+
+rule send_early_data:
+let
+    C = $C
+    S = $S
+in
+    [ EarlySendStream(tid, C, S, auth_status, ead_keyc, <'42','0'>),
+      Fr(~data)
+    ]
+  --[ C_SendZeroRTT(tid)
+    ]->
+    [ EarlySendStream(tid, C, S, auth_status, ead_keyc, <'42','0'>),
+      Out(senc{<~data, '23'>}ead_keyc)
+    ]
+
+rule recv_early_data:
+let
+    C = $C
+    S = $S
+in
+    [ EarlyRecvStream(tid, S, C, auth_status, ead_keyc, <'42','0'>),
+      In(senc{<data, '23'>}ead_keyc)
+    ]
+  --[ S_RecvZeroRTT(tid)
+    ]->
+    [
+      EarlyRecvStream(tid, S, C, auth_status, ead_keyc, <'42','0'>)
+    ]
+
+rule out_of_band_psk:
+let
+    C = $C
+    S = $S
+    res_psk = ~res_psk
+    ticket = ~ticket
+    ticket_age_add = ~ticket_age_add
+
+    auth_status = <'oob_auth', 'oob_auth'>
+in
+    [ Fr(ticket), Fr(res_psk), Fr(~ticket_age_add)]
+  --[ GenPSK(S, 'server'), GenPSK(C, 'client'),
+      FreshPSK(ticket,res_psk)
+    ]->
+    [ !ClientPSK(C, S, res_psk, auth_status, <'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >, 'ext'),
+      !ServerPSK(S, C, res_psk, auth_status, <'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >, 'ext'),
+      SecretPSK(S, res_psk),
+      SecretPSK(C, res_psk)
+    ]
+
+rule new_session_ticket:
+let
+    p_rms = Expand(ms, <'rms', <h(messages)>>, '32')
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    ticket = ~ticket
+    ticket_age_add = ~ticket_age_add
+
+    res_psk = rms
+in
+    [ L_State_S4(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      Fr(ticket),
+      Fr(ticket_age_add)
+    ]
+  --[ S4_NST(tid),
+      Instance(tid, S, 'server'),
+      RPostHS(tid, S, 'server', <hs,rms,C,auth_status,messages>),
+      RNST(tid, S, 'server', <ticket,ticket_age_add>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      !ServerPSK(S, C, res_psk, auth_status, <'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >, 'res'),
+      SecretPSK(S, res_psk),
+      Out(senc{<'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >}app_keys)
+    ]
+
+rule recv_new_session_ticket:
+let
+    p_rms = Expand(ms, <'rms', <h(messages)>>, '32')
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    res_psk = rms
+in
+    [ L_State_C4(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys),
+      In(senc{<'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >}app_keys)
+    ]
+  --[ C4_NST(tid),
+      Instance(tid, C, 'client'),
+      RPostHS(tid, C, 'client', <hs,rms,S,auth_status,messages>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys),
+      !ClientPSK(C, S, res_psk, auth_status, <'4',$ticket_lifetime,ticket_age_add,ticket,<<'46',$max_early_data_size>> >, 'res'),
+      SecretPSK(C, res_psk)
+    ]
+
+rule certificate_request_post:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    certificate_request_context = ~cert_req_ctxt
+in
+    [ L_State_S4(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      SendStream(tid, S, C, p_auth_status, app_keys),
+      Fr(certificate_request_context)
+    ]
+  --[ S4_req(tid),
+      Instance(tid, S, 'server'),
+      RCertReqCtxt(tid, S, 'server', <certificate_request_context>),
+      RPostHS(tid, S, 'server', <hs,rms,C,auth_status,messages>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      L_ServerCertReq(tid,S,C,certificate_request_context),
+      Out(senc{ <'13',  certificate_request_context,  $certificate_extensions >}app_keys)
+    ]
+
+rule recv_certificate_request_post:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+in
+    [ L_State_C4(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, C, S, p_auth_status, app_keys),
+      In(senc{ <'13',  certificate_request_context,  $certificate_extensions >}app_keys)
+    ]
+  --[ C4_req(tid),
+      Neq(certificate_request_context, '0'),
+      Instance(tid, C, 'client'),
+      RPostHS(tid, C, 'client', <hs,rms,S,auth_status,messages>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys),
+      L_ClientCertReq(tid,C,S,certificate_request_context)
+    ]
+
+rule client_auth_post:
+let
+  p_auth_status = <p_cas, p_sas>
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    S = $S
+    C = $C
+
+    certificate = pk(~ltkC)
+
+    tmp_messages = messages
+    messages = <messages,  <'13',  certificate_request_context,  $certificate_extensions >>
+
+    signature = sign{<'client_cv', <h(messages)>>}~ltkC
+
+    fin_keyc = Expand(cats, <'fin', '0'>, '32')
+    verify_data = hmac(Expand(Expand(hs, <'fin_keychts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    messages = tmp_messages
+
+    auth_status = <'auth', p_sas>
+in
+
+    [ L_State_C4(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      SendStream(tid, C, S, p_auth_status, app_keyc),
+      !Ltk(C, ~ltkC),
+      L_ClientCertReq(tid,C,S,certificate_request_context)
+    ]
+  --[ C4_cert(tid),
+      Instance(tid, C, 'client'),
+      Neq(certificate_request_context, '0'),
+      UseLtk(~ltkC, signature),
+      RTranscriptPost(tid, C, 'client', <messages,certificate_request_context>),
+      RPostHS(tid, C, 'client', <hs,rms,S,auth_status,messages>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, C, S, auth_status, app_keyc),
+      Out(senc{<'11',certificate_request_context,certificate>, <'15',  signature >, <'20',verify_data>}app_keyc)
+    ]
+
+rule recv_client_auth_post:
+let
+    p_auth_status = <p_sas, p_cas>
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    certificate = pk(~ltkC)
+    certificate_request_context = ~cert_req_ctxt
+
+    tmp_messages = messages
+    messages = <messages,  <'13',  certificate_request_context,  $certificate_extensions >>
+
+    sig_messages = <'client_cv', <h(messages)>>
+
+    fin_keyc = Expand(cats, <'fin', '0'>, '32')
+    exp_verify_data = hmac(Expand(Expand(hs, <'fin_keychts', <h(messages)>>, '32'), <'fin', '0'>, '32'), h(messages))
+
+    auth_status = <p_sas, 'auth'>
+    messages = tmp_messages
+in
+    [ L_State_S4(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, S, C, p_auth_status, app_keyc),
+      !Pk(C, pk(~ltkC)),
+      L_ServerCertReq(tid,S,C,certificate_request_context),
+      In(senc{<'11',certificate_request_context,certificate>, <'15',  signature >, <'20',verify_data>}app_keyc)
+    ]
+  --[ S4_cert(tid),
+      Instance(tid, S, 'server'),
+      Neq(certificate_request_context, '0'),
+      Eq(verify(signature, sig_messages, pk(~ltkC)), true),
+      Eq(verify_data, exp_verify_data),
+      CIdentityPost(tid, S, 'server', <<C,auth_status>>),
+      CTranscriptPost(tid, S, 'server', <messages,certificate_request_context>),
+      CHS(tid, S, 'server', <hs>),
+      RPostHS(tid, S, 'server', <hs,rms,C,auth_status,messages>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, S, C, auth_status, app_keyc)
+    ]
+
+rule update_req_client:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    cats = Expand(p_cats, <'ats', '0'>, '32')
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+in
+    [ L_State_C4(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      SendStream(tid, C, S, p_auth_status, p_app_keyc)
+    ]
+  --[ C4_update_req(tid),
+      Instance(tid, C, 'client'),
+      RPostHS(tid, C, 'client', <hs,rms,S,auth_status,messages>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, C, S, auth_status, app_keyc),
+      Out(senc{<'24','1'>}p_app_keyc)
+    ]
+
+rule update_req_server:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    sats = Expand(p_sats, <'ats', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+    [ L_State_S4(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      SendStream(tid, S, C, p_auth_status, p_app_keys)
+    ]
+  --[ S4_update_req(tid),
+      Instance(tid, S, 'server'),
+      RPostHS(tid, S, 'server', <hs,rms,C,auth_status,messages>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      SendStream(tid, S, C, auth_status, app_keys),
+      Out(senc{<'24','1'>}p_app_keys)
+    ]
+
+rule update_recv_client:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    cats = Expand(p_cats, <'ats', '0'>, '32')
+    sats = Expand(p_sats, <'ats', '0'>, '32')
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+    [ L_State_C4(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, C, S, p_auth_status, p_app_keys),
+      SendStream(tid, C, S, p_auth_status, p_app_keyc),
+      In(senc{<'24','1'>}p_app_keys)
+    ]
+  --[ C4_update_recv(tid),
+      Instance(tid, C, 'client'),
+      RPostHS(tid, C, 'client', <hs,rms,S,auth_status,messages>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys),
+      SendStream(tid, C, S, auth_status, app_keyc),
+      Out(senc{<'24','0'>}p_app_keyc)
+    ]
+
+rule update_recv_server:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    cats = Expand(p_cats, <'ats', '0'>, '32')
+    sats = Expand(p_sats, <'ats', '0'>, '32')
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+    [ L_State_S4(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, S, C, p_auth_status, p_app_keyc),
+      SendStream(tid, S, C, p_auth_status, p_app_keys),
+      In(senc{<'24','1'>}p_app_keyc)
+    ]
+  --[ S4_update_recv(tid),
+      Instance(tid, S, 'server'),
+      RPostHS(tid, S, 'server', <hs,rms,C,auth_status,messages>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, S, C, auth_status, app_keyc),
+      SendStream(tid, S, C, auth_status, app_keys),
+      Out(senc{<'24','0'>}p_app_keys)
+    ]
+
+rule update_fin_client:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    sats = Expand(p_sats, <'ats', '0'>, '32')
+    app_keys = Expand(sats, <'adke_wk', '0'>, '32')
+in
+    [ L_State_C4(tid,C,S, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, C, S, p_auth_status, p_app_keys),
+      In(senc{<'24','0'>}p_app_keys)
+    ]
+  --[ C4_update_fin(tid),
+      Instance(tid, C, 'client'),
+      RPostHS(tid, C, 'client', <hs,rms,S,auth_status,messages>)
+    ]->
+    [ L_State_C4(tid,C,S, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, C, S, auth_status, app_keys)
+    ]
+
+rule update_fin_server:
+let
+    
+res_psk = p_res_psk
+nc = p_nc
+ns = p_ns
+g = p_g
+sg = p_sg
+x = p_x
+y = p_y
+gx = p_gx
+gy = p_gy
+gxy = p_gxy
+hrr = p_hrr
+psk_ke_mode = p_psk_ke_mode
+psk_id = p_psk_id
+edi = p_edi
+es = p_es
+hs = p_hs
+ms = p_ms
+cats = p_cats
+sats = p_sats
+hs_keyc = p_hs_keyc
+hs_keys = p_hs_keys
+auth_status = p_auth_status
+messages = p_messages
+ems = p_ems
+rms = p_rms
+cert_req = p_cert_req
+tid = ~tid
+
+    C = $C
+    S = $S
+
+    cats = Expand(p_cats, <'ats', '0'>, '32')
+    app_keyc = Expand(cats, <'adke_wk', '0'>, '32')
+in
+    [ L_State_S4(tid,S,C, p_res_psk,p_messages,p_nc,p_ns,p_g,p_sg,p_hrr,p_x,p_y,p_gx,p_gy,p_gxy,p_psk_ke_mode,p_psk_id,p_edi,p_es,p_hs,p_ms,p_cats,p_sats,p_hs_keyc,p_hs_keys,p_auth_status,p_ems,p_rms,p_cert_req ),
+      RecvStream(tid, S, C, p_auth_status, p_app_keyc),
+      In(senc{<'24','0'>}p_app_keyc)
+    ]
+  --[ S4_update_fin(tid),
+      Instance(tid, S, 'server'),
+      RPostHS(tid, S, 'server', <hs,rms,C,auth_status,messages>)
+    ]->
+    [ L_State_S4(tid,S,C, res_psk,messages,nc,ns,g,sg,hrr,x,y,gx,gy,gxy,psk_ke_mode,psk_id,edi,es,hs,ms,cats,sats,hs_keyc,hs_keys,auth_status,ems,rms,cert_req ),
+      RecvStream(tid, S, C, auth_status, app_keyc)
+    ]
+
+
+rule Reveal_DHExp:
+  [ DHExp(~x, ~tid, $A) ] --[ RevDHExp(~tid, $A,~x) ]-> [ Out(~x), DHExp(~x, ~tid, $A) ]
+
+rule Reveal_PSK:
+    [ SecretPSK($A, res_psk)]--[ RevealPSK($A, res_psk) ]->[Out(res_psk)]
+
+lemma secret_session_keys :
+  "All tid actor peer kw kr pas #i.
+      SessionKey(tid, actor, peer, <pas, 'auth'>, <kw, kr>)@i & 
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r)
+    ==> not Ex #j. K(kr)@j"
+
+lemma secret_session_keys_pfs :
+  "All tid actor peer role kw kr pas psk_ke_mode #i.
+      SessionKey(tid, actor, peer, <pas, 'auth'>, <kw, kr>)@i & 
+      RMode(tid, actor, role, <psk_ke_mode>)@i &
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r & #r < #i) &
+      not (psk_ke_mode = '0')
+    ==> not Ex #j. K(kr)@j"
+
+lemma unique_session_keys:
+  "All tid tid2 actor peer peer2 kr kw as as2 #i #j.
+     SessionKey(tid, actor, peer, as, <kr, kw>)@i & 
+     SessionKey(tid2, actor, peer2, as2, <kr, kw>)@j
+      ==>
+        #i = #j"
+
+lemma entity_authentication :
+  "All tid actor peer nonces cas #i. 
+      CNonces(tid, actor, 'client', <nonces>)@i & CIdentity(tid, actor, 'client', <peer,<cas,'auth'>>)@i &
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r)
+          ==> (Ex tid2 #j. RNonces(tid2, peer, 'server', <nonces>)@j & #j < #i)"
+
+lemma transcript_agreement :
+  "All tid actor peer transcript cas #i.
+      CTranscript(tid, actor, 'client', <transcript>)@i & CIdentity(tid, actor, 'client', <peer,<cas,'auth'>>)@i &
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r)
+          ==> (Ex tid2 #j. RTranscript(tid2, peer, 'server', <transcript>)@j & #j < #i)"
+
+lemma mutual_entity_authentication :
+  "All tid actor peer nonces sas #i.
+      CNonces(tid, actor, 'server', <nonces>)@i & CIdentity(tid, actor, 'server', <peer,<sas,'auth'>>)@i &
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r)
+          ==> (Ex tid2 #j. RNonces(tid2, peer, 'client', <nonces>)@j & #j < #i)"
+
+lemma mutual_transcript_agreement :
+  "All tid actor transcript peer sas #i.
+      CTranscript(tid, actor, 'server', <transcript>)@i & CIdentity(tid, actor, 'server', <peer,<sas,'auth'>>)@i & 
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r)
+          ==> (Ex tid2 #j. RTranscript(tid2, peer, 'client', <transcript>)@j & #j < #i)"
+
+lemma injective_mutual_entity_authentication :
+  "All tid actor peer role nonces aas #i.
+      CNonces(tid, actor, role, <nonces>)@i & CIdentity(tid, actor, role, <peer,<aas,'auth'>>)@i &
+      not (Ex #r. RevLtk(peer)@r & #r < #i) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r & #r < #i) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r & #r < #i) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r)
+          ==> 
+          Ex role2 tid2 #j. RNonces(tid2, peer, role2, <nonces>)@j & #j < #i & not role = role2 &
+          (All tid3 peer2 #k. RNonces(tid3, peer2, role2, <nonces>)@k ==> #k = #j)"
+
+lemma session_key_agreement :
+  "All tid tid2 actor peer actor2 peer2 nonces kr kr2 kw kw2 cas as2 #i #j #k #l.
+     SessionKey(tid, actor, peer, <cas, 'auth'>, <kr, kw>)@i & 
+     RNonces (tid, actor, 'client', nonces)@j &
+     SessionKey(tid2, peer2, actor2, as2, <kr2, kw2>)@k &
+     RNonces (tid2, peer2, 'server', nonces)@l &
+      not (Ex #r. RevLtk(peer)@r ) &
+      not (Ex tid3 x #r. RevDHExp(tid3, peer, x)@r ) &
+      not (Ex tid4 y #r. RevDHExp(tid4, actor, y)@r ) &
+      not (Ex rms #r. RevealPSK(actor, rms)@r ) &
+      not (Ex rms #r. RevealPSK(peer, rms)@r )
+      ==>
+        <kr, kw> = <kw2, kr2>"
+
+end
+

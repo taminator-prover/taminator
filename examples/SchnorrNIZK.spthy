@@ -1,0 +1,72 @@
+theory SchnorrNIZK
+begin
+
+builtins: hashing
+
+functions:
+    sadd/2, sneg/1, szero/0, smul/2, sone/0,
+    padd/2, pneg/1, pzero/0, sm/2, G/0
+
+equations:
+    sadd(x, y) = sadd(y, x),
+    sadd(sadd(x, y), z) = sadd(x, sadd(y, z)),
+    sadd(x, szero) = x,
+    sadd(x, sneg(x)) = szero,
+    smul(x, y) = smul(y, x),
+    smul(smul(x, y), z) = smul(x, smul(y, z)),
+    smul(x, sone) = x,
+    smul(x, sadd(y, z)) = sadd(smul(x, y), smul(x, z)),
+    padd(p, q) = padd(q, p),
+    padd(padd(p, q), r) = padd(p, padd(q, r)),
+    padd(p, pzero) = p,
+    padd(p, pneg(p)) = pzero,
+    sm(sadd(x, y), p) = padd(sm(x, p), sm(y, p)),
+    sm(x, padd(p, q)) = padd(sm(x, p), sm(x, q)),
+    sm(smul(x, y), p) = sm(x, sm(y, p)),
+    sm(sone, p) = p
+
+restriction equality:
+  "All x y #i. Eq(x, y)@#i ==> x = y"
+
+rule Register:
+    [ Fr(~a) ]
+  --[ Secret($U, ~a) ]->
+    [ !Ltk($U, ~a), !Pk($U, sm(~a, G)), Out(sm(~a, G)) ]
+
+rule Reveal:
+    [ !Ltk($U, a) ]
+  --[ Reveal($U) ]->
+    [ Out(a) ]
+
+rule Prove:
+    let
+        A = sm(a, G)
+        V = sm(~v, G)
+        c = h(<G, V, A, $U, $info>)
+        r = sadd(~v, sneg(smul(a, c)))
+    in
+    [ !Ltk($U, a), Fr(~v) ]
+  --[ Prove($U, A, $info) ]->
+    [ Out(<$U, $info, V, r>) ]
+
+rule Verify:
+    let
+        c = h(<G, V, A, $U, $info>)
+    in
+    [ !Pk($U, A), In(<$U, $info, V, r>) ]
+  --[ Eq(V, padd(sm(r, G), sm(c, A)))
+    , Accept($U, A, $info) ]->
+    [ ]
+
+lemma executable:
+  exists-trace
+  "Ex U A info #i. Accept(U, A, info)@#i & not (Ex V #j. Reveal(V)@#j)"
+
+lemma soundness:
+  "All U A info #i. Accept(U, A, info)@#i
+   ==> (Ex #j. Prove(U, A, info)@#j & #j < #i) | (Ex #j. Reveal(U)@#j & #j < #i)"
+
+lemma key_secrecy:
+  "All U a #i. Secret(U, a)@#i ==> not (Ex #j. K(a)@#j) | (Ex #j. Reveal(U)@#j)"
+
+end

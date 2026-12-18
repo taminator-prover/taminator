@@ -1,0 +1,126 @@
+theory SRP6a
+begin
+
+builtins: hashing
+
+functions:
+    gadd/2, gneg/1, gzero/0, gmul/2, gone/0,
+    eadd/2, emul/2, pow/2
+
+equations:
+    gadd(x, y) = gadd(y, x),
+    gadd(gadd(x, y), z) = gadd(x, gadd(y, z)),
+    gadd(x, gzero) = x,
+    gadd(x, gneg(x)) = gzero,
+    gmul(x, y) = gmul(y, x),
+    gmul(gmul(x, y), z) = gmul(x, gmul(y, z)),
+    gmul(x, gone) = x,
+    gmul(x, gadd(y, z)) = gadd(gmul(x, y), gmul(x, z)),
+    eadd(e, f) = eadd(f, e),
+    eadd(eadd(e, f), d) = eadd(e, eadd(f, d)),
+    emul(e, f) = emul(f, e),
+    emul(emul(e, f), d) = emul(e, emul(f, d)),
+    emul(e, eadd(f, d)) = eadd(emul(e, f), emul(e, d)),
+    pow(x, eadd(e, f)) = gmul(pow(x, e), pow(x, f)),
+    pow(pow(x, e), f) = pow(x, emul(e, f)),
+    pow(gmul(x, y), e) = gmul(pow(x, e), pow(y, e))
+
+restriction equality:
+  "All x y #i. Eq(x, y)@#i ==> x = y"
+
+restriction inequality:
+  "All x #i. Neq(x, x)@#i ==> F"
+
+rule Register:
+    let
+        x = h(<~s, h(<$I, ~pw>)>)
+        v = pow('g', x)
+    in
+    [ Fr(~pw), Fr(~s) ]
+  --[ Register($I, $S) ]->
+    [ !Pwd($I, $S, ~pw), !Verifier($S, $I, ~s, v) ]
+
+rule Reveal_password:
+    [ !Pwd(I, S, pw) ]
+  --[ RevealPw(I) ]->
+    [ Out(pw) ]
+
+rule Reveal_verifier:
+    [ !Verifier(S, I, s, v) ]
+  --[ RevealVerifier(S, I) ]->
+    [ Out(<s, v>) ]
+
+rule Client_1:
+    [ !Pwd($I, $S, pw), Fr(~a) ]
+  --[ ]->
+    [ Client_1($I, $S, pw, ~a), Out(<$I, pow('g', ~a)>) ]
+
+rule Server_1:
+    let
+        k = h(<'N', 'g'>)
+        B = gadd(gmul(k, v), pow('g', ~b))
+    in
+    [ !Verifier($S, $I, s, v), In(<$I, A>), Fr(~b) ]
+  --[ Neq(A, gzero) ]->
+    [ Server_1($S, $I, s, v, A, ~b), Out(<s, B>) ]
+
+rule Client_2:
+    let
+        k = h(<'N', 'g'>)
+        A = pow('g', ~a)
+        x = h(<s, h(<$I, pw>)>)
+        u = h(<A, B>)
+        Sc = pow(gadd(B, gneg(gmul(k, pow('g', x)))), eadd(~a, emul(u, x)))
+        K = h(Sc)
+        M1 = h(<'M1', $I, s, A, B, K>)
+    in
+    [ Client_1($I, $S, pw, ~a), In(<s, B>) ]
+  --[ Neq(B, gzero), ClientConfirm($I, $S, K) ]->
+    [ Client_2($I, $S, A, M1, K), Out(M1) ]
+
+rule Server_2:
+    let
+        k = h(<'N', 'g'>)
+        B = gadd(gmul(k, v), pow('g', ~b))
+        u = h(<A, B>)
+        Ss = pow(gmul(A, pow(v, u)), ~b)
+        K = h(Ss)
+        M1 = h(<'M1', $I, s, A, B, K>)
+    in
+    [ Server_1($S, $I, s, v, A, ~b), In(M1) ]
+  --[ ServerAccept($S, $I, K) ]->
+    [ Out(h(<A, M1, K>)) ]
+
+rule Client_3:
+    [ Client_2($I, $S, A, M1, K), In(h(<A, M1, K>)) ]
+  --[ ClientAccept($I, $S, K) ]->
+    [ ]
+
+lemma executable:
+  exists-trace
+  "Ex I S K #i #j. ServerAccept(S, I, K)@#i & ClientAccept(I, S, K)@#j
+   & not (Ex C #k. RevealPw(C)@#k) & not (Ex T C #k. RevealVerifier(T, C)@#k)"
+
+lemma client_key_secrecy:
+  "All I S K #i. ClientAccept(I, S, K)@#i
+   ==> not (Ex #j. K(K)@#j)
+     | (Ex #j. RevealPw(I)@#j & #j < #i)
+     | (Ex #j. RevealVerifier(S, I)@#j & #j < #i)"
+
+lemma server_key_secrecy:
+  "All S I K #i. ServerAccept(S, I, K)@#i
+   ==> not (Ex #j. K(K)@#j)
+     | (Ex #j. RevealPw(I)@#j & #j < #i)
+     | (Ex #j. RevealVerifier(S, I)@#j & #j < #i)"
+
+lemma client_authentication:
+  "All S I K #i. ServerAccept(S, I, K)@#i
+   ==> (Ex #j. ClientConfirm(I, S, K)@#j & #j < #i) | (Ex #j. RevealPw(I)@#j & #j < #i)"
+
+lemma server_authentication:
+  "All I S K #i. ClientAccept(I, S, K)@#i
+   ==> (Ex #j. ServerAccept(S, I, K)@#j & #j < #i)
+     | (Ex #j. RevealPw(I)@#j & #j < #i)
+     | (Ex #j. RevealVerifier(S, I)@#j & #j < #i)"
+
+end

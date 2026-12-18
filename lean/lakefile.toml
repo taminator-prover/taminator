@@ -1,0 +1,21 @@
+name = "TamarinLib"
+defaultTargets = ["TamarinLib"]
+# Our files do not use the module system; silence Lake's warning about importing Mathlib from them.
+allowNonModules = true
+
+# The trusted core imports only Mathlib's multisets, sets and intervals (`Set.Icc`), Batteries'
+# `List.Forall₂` and `Function.update` (see `tests/test_core_split.py`).
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.35.0"
+
+[[lean_lib]]
+name = "TamarinLib"
+globs = ["TamarinLib", "TamarinLib.+"]
+
+# Certificate checks with `lake comparator` (taminator/trusted/certificate.py): a challenge and
+# a solution module in Checks/<id>/, generated for each check and removed after it.
+[[lean_lib]]
+name = "Checks"
+globs = ["Checks.+"]

@@ -1,0 +1,504 @@
+theory SecureDrop
+begin
+
+builtins: symmetric-encryption, diffie-hellman, signing
+
+functions: kdf/1, bot/0
+
+functions: APKE_Enc/5, APKE_Dec_Adversary/2, APKE_AD/1
+
+equations: APKE_Dec_Adversary(APKE_Enc(skS, pk(skR), m, ad, info), skR) = m,
+  APKE_AD(APKE_Enc(skS, pk(skR), m, ad, info)) = ad
+
+rule APKE_MessageSpaceAdversary:
+  [ In(m) ] --[ AdversaryActivity() ]-> [ !APKE_MessageSpace(m) ]
+
+restriction APKE_Consistency:
+  "All ct pkS skR ad info pt1 pt2 #t1 #t2.
+          APKE_Dec(ct, pkS, skR, ad, info, pt1) @ #t1
+        & APKE_Dec(ct, pkS, skR, ad, info, pt2) @ #t2
+    ==> pt1 = pt2"
+
+restriction APKE_Correctness:
+  "All pt skAuth skDec ad info mDec #t1 #t2 #t3.
+          APKE_Dec(APKE_Enc(skAuth, pk(skDec), pt, ad, info), pk(skAuth), skDec, ad, info, mDec) @ #t1
+        & Honest(pk(skAuth)) @ #t2
+        & Honest(pk(skDec)) @ #t3
+    ==> mDec = pt"
+
+rule APKE_OutsiderAuth1[no_derivcheck]:
+  [ In(<~x, pk(~y), pt, ad, info>) ]
+  --[ AdversaryActivity() ]->
+  [ Out(APKE_Enc(~y, pk(~x), pt, ad, info))
+  , !APKE_MessageSpace(pt) ]
+
+restriction APKE_OutsiderAuth2:
+  "All ct skAuth skDec ad info mDec #t1 #t2 #t3.
+          APKE_Dec(ct, pk(skAuth), skDec, ad, info, mDec) @ #t1
+        & Honest(pk(skAuth)) @ #t2
+        & Honest(pk(skDec)) @ #t3
+        & not (mDec = bot)
+    ==> ct = APKE_Enc(skAuth, pk(skDec), mDec, ad, info)"
+
+functions: PKE_Enc/2, PKE_Dec_Adversary/2
+
+equations: PKE_Dec_Adversary(PKE_Enc(pk(skR), m), skR) = m
+
+rule PKE_MessageSpaceAdversary:
+  [ In(m) ] --[ AdversaryActivity() ]-> [ !PKE_MessageSpace(m) ]
+
+restriction PKE_Consistency:
+  "All ct skR pt1 pt2 #t1 #t2.
+          PKE_Dec(ct, skR, pt1) @ #t1
+        & PKE_Dec(ct, skR, pt2) @ #t2
+    ==> pt1 = pt2"
+
+restriction PKE_Correctness:
+  "All pt skR mDec #t1 #t2.
+          PKE_Dec(PKE_Enc(pk(skR), pt), skR, mDec) @ #t1
+        & Honest(pk(skR)) @ #t2
+    ==> mDec = pt"
+
+rule ClientOut[color=#ffffff]:
+  [ Client_Out(~sess, $Server, msg), !SecureDropInstance($Server) ]
+  -->
+  [ !Client(~sess, $Server, msg) ]
+
+rule ServerOut[color=#ffffff]:
+  [ Server_Out(~sess, $Server, msg), !SecureDropInstance($Server) ]
+  -->
+  [ !Server(~sess, $Server, msg) ]
+
+rule ClientToServer[color=#ffffff]:
+  [ !Client(~sess, $Server, msg) ]
+  -->
+  [ Server_In(~sess, $Server, msg) ]
+
+rule ServerToClient[color=#ffffff]:
+  [ !Server(~sess, $Server, msg) ]
+  -->
+  [ Client_In(~sess, $Server, msg) ]
+
+rule AdversaryClientOut[color=#ff6961]:
+  [ In(~sess), In(msg), !SecureDropInstance($Server) ]
+  --[ AdversaryActivity() ]->
+  [ !Client(~sess, $Server, msg) ]
+
+rule ServerCompromise[color=#ff6961]:
+  [ !SecureDropInstance($Server) ]
+  --[ AdversaryActivity()
+    , SecureDropInstanceCompromise($Server) ]->
+  [ !ActiveCompromise($Server) ]
+
+rule Snapshot[color=#ff6961]:
+  [ !SecureDropInstance($Server) ]
+  --[ AdversaryActivity()
+    , SecureDropInstanceReadAccess($Server) ]->
+  [ !PassiveCompromise($Server) ]
+
+rule ServerToAdversaryClient[color=#ff6961]:
+  [ In(adversarySess), !Server(adversarySess, $Server, msg) ]
+  --[ AdversaryActivity() ]->
+  [ Out(msg) ]
+
+rule ServerAdversaryFromClient[color=#ff6961]:
+  [ !Client(~sess, $Server, msg), !ActiveCompromise($Server) ]
+  --[ AdversaryActivity() ]->
+  [ Out(msg) ]
+
+rule ServerAdversaryToClient[color=#ff6961]:
+  [ !Client(~sess, $Server, msg), !ActiveCompromise($Server), In(m) ]
+  --[ AdversaryActivity() ]->
+  [ !Server(~sess, $Server, m) ]
+
+rule PQAttackerStart[color=#ff6961]:
+  [] --[ PQAttack(), AdversaryActivity() ]-> [ !PQAttacker() ]
+
+rule PQAttacker[color=#ff6961]:
+  [ !PQAttacker(), !NonPQSecKey(k) ] --> [ Out(k) ]
+
+restriction PQAttacker:
+  "All #compr #t. PQAttack() @ #compr & PrePQAttack() @ #t ==> #t < #compr"
+
+rule Register_Newsroom_Key[color=#ffee00]:
+  let public_key = pk(~ltk) in
+  [ Fr(~ltk) ]
+  --[ PrePQAttack()
+    , OnlyOnce($NR)
+    , Honest(public_key) ]->
+  [ !SecureDropInstance($NR)
+  , !LongTerm_Newsroom_Key($NR, ~ltk)
+  , !Public_Newsroom_Key($NR, public_key)
+  , Out(public_key)
+  , !NonPQSecKey(~ltk) ]
+
+rule Reveal_Newsroom_Key[color=#ff6961]:
+  [ !LongTerm_Newsroom_Key($NR, ~ltk) ]
+  --[ Reveal_Newsroom_Key($NR)
+    , AdversaryActivity() ]->
+  [ Out(~ltk) ]
+
+rule Register_Source_Passphrase[color=#ffee00]:
+  let s_fetching_sk = kdf(<'fetch', ~passphrase>)
+      s_fetching_pk = 'g'^s_fetching_sk
+      s_pke_sk = kdf(<'pke', ~passphrase>)
+      s_pke_pk = pk(s_pke_sk)
+      s_apke_sk = kdf(<'apke', ~passphrase>)
+      s_apke_pk = pk(s_apke_sk)
+  in
+  [ Fr(~passphrase) ]
+  --[ Honest(s_fetching_pk)
+    , Honest(s_pke_pk)
+    , Honest(s_apke_pk)
+    , Source(s_apke_pk)
+    , PrePQAttack() ]->
+  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  , !Passphrase(s_apke_pk, ~passphrase)
+  , !NonPQSecKey(s_fetching_sk)
+  , !NonPQSecKey(s_pke_sk)
+  , Out(<s_fetching_pk, s_pke_pk, s_apke_pk>) ]
+
+rule Reveal_Source_Passphrase[color=#ff6961]:
+  let s_fetching_sk = kdf(<'fetch', ~passphrase>)
+    s_fetching_pk = 'g'^s_fetching_sk
+    s_apke_sk = kdf(<'apke', ~passphrase>)
+    s_apke_pk = pk(s_apke_sk)
+  in
+  [ !Passphrase(s_apke_pk, ~passphrase) ]
+  --[ Reveal_Source_Fetching(s_fetching_pk)
+    , Reveal_Source_APKE(s_apke_pk)
+    , AdversaryActivity() ]->
+  [ Out(~passphrase) ]
+
+rule Reveal_Source_Fetching[color=#ff6961]:
+  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
+  --[ Reveal_Source_Fetching('g'^s_fetching_sk)
+    , AdversaryActivity() ]->
+  [ Out(s_fetching_sk) ]
+
+rule Reveal_Source_PKE[color=#ff6961]:
+  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
+  --[ AdversaryActivity() ]->
+  [ Out(s_pke_sk) ]
+
+rule Reveal_Source_APKE[color=#ff6961]:
+  let s_apke_pk = pk(s_apke_sk)
+  in
+  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
+  --[ Reveal_Source_APKE(s_apke_pk)
+    , AdversaryActivity() ]->
+  [ Out(s_apke_sk) ]
+
+rule Journalist_Enrollment[color=#ffee00]:
+  let j_sig_pk = pk(~j_sig_sk)
+      j_fetching_pk = 'g'^~j_fetching_sk
+      j_apke_pk = pk(~j_apke_sk)
+      sig_j_sig_pk = sign(<'nr-sig', j_sig_pk>, ~nr_sk)
+      sig_j_ltk = sign(<'j-sig-ltk', j_fetching_pk, j_apke_pk>, ~j_sig_sk)
+  in
+  [ !LongTerm_Newsroom_Key($NR, ~nr_sk)
+  , Fr(~j_sig_sk)
+  , Fr(~j_fetching_sk)
+  , Fr(~j_apke_sk) ]
+  --[ Honest(j_fetching_pk)
+    , Honest(j_sig_pk)
+    , Honest(j_apke_pk)
+    , OnlyOnce($J)
+    , PrePQAttack() ]->
+  [ Out(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
+  , !Journalist_Enrolled($NR, $J)
+  , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
+  , !LongTerm_Journalist_APKE_Key($J, ~j_apke_sk)
+  , !NonPQSecKey(~j_sig_sk)
+  , !NonPQSecKey(~j_fetching_sk) ]
+
+rule Reveal_Journalist_SIG_Key[color=#ff6961]:
+  let j_sig_pk = pk(~j_sig_sk)
+  in
+  [ !LongTerm_Journalist_SIG_Key($NR, $A, ~j_sig_sk) ]
+  --[ Reveal_Journalist_SIG_Key($NR, j_sig_pk)
+    , AdversaryActivity() ]->
+  [ Out(~j_sig_sk) ]
+
+rule Reveal_Journalist_Fetching[color=#ff6961]:
+  [ !LongTerm_Journalist_FETCHING_Key($A, ~j_fetching_sk) ]
+  --[ Reveal_Journalist_Fetching('g'^~j_fetching_sk)
+    , AdversaryActivity() ]->
+  [ Out(~j_fetching_sk) ]
+
+rule Reveal_Journalist_APKE[color=#ff6961]:
+  let j_apke_pk = pk(~j_apke_sk)
+  in
+  [ !LongTerm_Journalist_APKE_Key($A, ~j_apke_sk) ]
+  --[ Reveal_Journalist_APKE(j_apke_pk)
+    , AdversaryActivity() ]->
+  [ Out(~j_apke_sk) ]
+
+rule Journalist_Register_Ephemeral_Key[color=#ffee00]:
+  let j_epke_pk = pk(~j_epke_sk)
+      j_eapke_pk = pk(~j_eapke_sk)
+      sig_j_eph = sign(<'j-sig-eph', j_epke_pk, j_eapke_pk>, ~j_sig_sk)
+  in
+  [ !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
+  , Fr(~j_epke_sk)
+  , Fr(~j_eapke_sk) ]
+  --[ Honest(j_epke_pk)
+    , Honest(j_eapke_pk)
+    , PrePQAttack() ]->
+  [ Out(<j_epke_pk, j_eapke_pk, sig_j_eph>)
+  , Journalist_Ephemeral_Key($J, ~j_epke_sk, ~j_eapke_sk)
+  , !Journalist_Ephemeral_Key_Reveal($J, ~j_epke_sk, ~j_eapke_sk)
+  , !NonPQSecKey(~j_epke_sk) ]
+
+rule Reveal_Journalist_EPKE[color=#ff6961]:
+  [ !Journalist_Ephemeral_Key_Reveal($J, ~j_epke_sk, ~j_eapke_sk) ]
+  --[ AdversaryActivity() ]->
+  [ Out(~j_epke_sk) ]
+
+rule Reveal_Journalist_EAPKE[color=#ff6961]:
+  let j_apke_pk = pk(~j_eapke_sk)
+  in
+  [ !Journalist_Ephemeral_Key_Reveal($J, ~j_epke_sk, ~j_eapke_sk) ]
+  --[ Reveal_Journalist_EAPKE(j_apke_pk)
+    , AdversaryActivity() ]->
+  [ Out(~j_eapke_sk) ]
+
+rule Source_Send[color=#58a820,no_derivcheck]:
+  let s_fetching_pk = 'g'^s_fetching_sk
+      s_apke_pk = pk(s_apke_sk)
+      pt1 = <'submission', s_fetching_pk, pk(s_pke_sk), ~msg>
+      j_fetching_pk = 'g'^k
+      ct1 = APKE_Enc(s_apke_sk, j_eapke_pk, pt1, $NR, j_fetching_pk)
+      pt2 = <'pk', s_apke_pk>
+      ct2 = PKE_Enc(j_epke_pk, pt2)
+      ct3 = j_fetching_pk^~x
+      ct4 = 'g'^~x
+      cts = <ct1, ct2, ct3, ct4>
+  in
+  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  , !Public_Newsroom_Key($NR, nr_pk)
+  , In(<j_sig_pk, j_fetching_pk, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, sig_j_ltk, sig_j_eph>)
+  , Fr(~sess), Fr(~x), Fr(~msg), Fr(~id) ]
+  --[
+      Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
+    , Eq(verify(sig_j_ltk, <'j-sig-ltk', j_fetching_pk, j_apke_pk>, j_sig_pk), true)
+    , Eq(verify(sig_j_eph, <'j-sig-eph', j_epke_pk, j_eapke_pk>, j_sig_pk), true)
+    , SourceSubmission(~id, s_fetching_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, $NR, ~msg)
+    , SourceSession(~sess)
+    , PrePQAttack()
+    ]->
+  [ !Submission($NR, ~id, cts)
+  , FetchToken(~id)
+  , !APKE_MessageSpace(pt1)
+  , !PKE_MessageSpace(pt2)
+  , !NonPQSecKey(~x) ]
+
+rule Source_Query[color=#58a820]:
+  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  , !Public_Newsroom_Key($NR, nr_pk)
+  , Fr(~sess) ]
+  --[ PrePQAttack()
+    , SourceSession(~sess) ]->
+  [ Client_Out(~sess, $NR, 'request')
+  , SourceQueried($S, $NR, ~sess, s_fetching_sk) ]
+
+rule Source_ChallengeResponse[color=#58a820,no_derivcheck]:
+  let challenge_pc = 'g'^k
+      challenge_key = kdf(<$NR, challenge_pc^s_fetching_sk>)
+  in
+  [ SourceQueried($S, $NR, ~sess, s_fetching_sk)
+  , Client_In(~sess, $NR, <challenge_pc, senc(id, challenge_key)>) ]
+  --[ PrePQAttack()
+    , SourceSession(~sess) ]->
+  [ Client_Out(~sess, $NR, id)
+  , SourceResponded($S, $NR, ~sess) ]
+
+rule Source_Recv[color=#58a820]:
+  let pt1 = <'submission', m>
+      pt2 = <'pk', j_apke_pk>
+  in
+  [ SourceResponded($S, $NR, ~sess)
+  , Client_In(~sess, $NR, <ct1, ct2>)
+  , In(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
+  , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2)
+  , !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  , !Public_Newsroom_Key($NR, nr_pk) ]
+  --[ APKE_Dec(ct1, j_apke_pk, s_apke_sk, $NR, 'g'^s_fetching_sk, pt1)
+    , PKE_Dec(ct2, s_pke_sk, pt2)
+    , Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
+    , Eq(verify(sig_j_ltk, <'j-sig-ltk', j_fetching_pk, j_apke_pk>, j_sig_pk), true)
+    , Source_Received(pk(s_apke_sk), 'g'^s_fetching_sk, j_apke_pk, $NR, m)
+    , PrePQAttack()
+    , SourceSession(~sess)
+    ]->
+  []
+
+rule Journalist_Query[color=#0a0aff]:
+  [ !Journalist_Enrolled($NR, $J)
+  , Fr(~sess) ]
+  --[ JournalistQuery(~sess)
+    , JournalistSession(~sess)
+    , PrePQAttack() ]->
+  [ Client_Out(~sess, $NR, 'request')
+  , JournalistQueried($J, $NR, ~sess) ]
+
+rule Journalist_ChallengeResponse[color=#0a0aff,no_derivcheck]:
+  let challenge_pc = 'g'^k
+      challenge_key = kdf(<$NR, challenge_pc^~j_fetching_sk>)
+  in
+  [ JournalistQueried($J, $NR, ~sess)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
+  , Client_In(~sess, $NR, <challenge_pc, senc(id, challenge_key)>) ]
+  --[ PrePQAttack()
+    , JournalistSession(~sess) ]->
+  [ Client_Out(~sess, $NR, id)
+  , JournalistResponded($J, $NR, ~sess) ]
+
+rule Journalist_Recv[color=#0a0aff,no_derivcheck]:
+  let s_fetching_pk = 'g'^k
+      j_eapke_pk = pk(~j_eapke_sk)
+      pt1 = <'submission', s_fetching_pk, s_pke_pk, m>
+      pt2 = <'pk', s_apke_pk>
+  in
+  [ JournalistResponded($J, $NR, ~sess)
+  , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
+  , Journalist_Ephemeral_Key($J, ~j_epke_sk, ~j_eapke_sk)
+  , Client_In(~sess, $NR, <ct1, ct2>)
+  , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2) ]
+  --[ APKE_Dec(ct1, s_apke_pk, ~j_eapke_sk, $NR, 'g'^~j_fetching_sk, pt1)
+    , PKE_Dec(ct2, ~j_epke_sk, pt2)
+    , Journalist_Received(j_eapke_pk, 'g'^~j_fetching_sk, $NR, s_fetching_pk, s_apke_pk, m)
+    , JournalistSession(~sess)
+    , PrePQAttack()
+    ]->
+  [ Journalist_Recv($J, j_eapke_pk, s_fetching_pk, s_pke_pk, s_apke_pk) ]
+
+rule Journalist_Send[color=#0a0aff]:
+  let j_apke_pk = pk(~j_apke_sk)
+      j_sig_pk = pk(~j_sig_sk)
+      pt1 = <'submission', ~msg>
+      ct1 = APKE_Enc(~j_apke_sk, s_apke_pk, pt1, $NR, s_fetching_pk)
+      pt2 = <'pk', j_apke_pk>
+      ct2 = PKE_Enc(s_pke_pk, pt2)
+      ct3 = s_fetching_pk^~x
+      ct4 = 'g'^~x
+      cts = <ct1, ct2, ct3, ct4>
+  in
+  [ Journalist_Recv($J, j_eapke_pk, s_fetching_pk, s_pke_pk, s_apke_pk)
+  , !Journalist_Enrolled($NR, $J)
+  , !LongTerm_Journalist_APKE_Key($J, ~j_apke_sk)
+  , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
+  , Fr(~sess), Fr(~msg), Fr(~x), Fr(~id) ]
+  --[
+      JournalistSubmission(~id, j_apke_pk, j_eapke_pk, $NR, s_apke_pk, s_fetching_pk, ~msg)
+    , JournalistSession(~sess)
+    , PrePQAttack()
+    ]->
+  [ !Submission($NR, ~id, cts)
+  , FetchToken(~id)
+  , !APKE_MessageSpace(pt1)
+  , !PKE_MessageSpace(pt2)
+  , !NonPQSecKey(~x) ]
+
+rule ServerChallenge[color=#c24bb8,no_derivcheck]:
+  let pk = 'g'^k1
+      ss = 'g'^k2
+      cts = <ct1, ct2, ss, pk>
+      challenge = senc(~chall, kdf(<$NR, ss^~r>))
+  in
+  [ Server_In(~sess, $NR, 'request')
+  , !Submission($NR, ~id, cts)
+  , Fr(~r), Fr(~chall) ]
+  --[ PrePQAttack() ]->
+  [ Server_Out(~sess, $NR, <pk^~r, challenge>)
+  , Challenged($NR, ~sess, ~id, ~chall, ct1, ct2) ]
+
+rule ServerChallengeSuccess[color=#c24bb8]:
+  [ Challenged($NR, ~sess, ~id, ~chall, ct1, ct2)
+  , FetchToken(~id)
+  , Server_In(~sess, $NR, ~chall) ]
+  --[ Fetched(~id)
+    , PrePQAttack() ]->
+  [ Server_Out(~sess, $NR, <ct1, ct2>) ]
+
+rule AdversarySubmit[color=#ff6961]:
+  [ In(cts), Fr(~id) ]
+  --[ AdversaryActivity() ]->
+  [ !Submission($NR, ~id, cts)
+  , FetchToken(~id) ]
+
+rule SubmissionAccess[color=#ff6961]:
+  [ !PassiveCompromise($NR), !Submission($NR, ~id, cts) ]
+  --[ DBRead(~id)
+    , AdversaryActivity() ]->
+  [ Out(cts) ]
+
+restriction SubmissionAccessTime:
+  "All id #t1 #t2. DBRead(id) @ #t1 & Fetched(id) @ #t2 ==> #t1 < #t2"
+
+restriction Eq:
+  "All t1 t2 #x. Eq(t1, t2) @ #x ==> t1 = t2"
+
+restriction OnlyOnce:
+  "All x #i #j. OnlyOnce(x)@#i & OnlyOnce(x)@#j ==> #i = #j"
+
+lemma Executability:
+exists-trace
+  "Ex #t1 #t2 #t3 #t4 s_fetch_pk s_apke_pk j_apke_pk nr srs m1 sid j_eapke_pk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
+        Source_Received(s_apke_pk, s_fetch_pk, j_apke_pk, nr, m1) @ #t1
+      & SourceSession(srs) @ #t1
+      & SourceSubmission(sid, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, m2) @ #t2
+      & SourceSession(sss) @ #t2
+      & JournalistQuery(jrs) @ #t3
+      & JournalistSubmission(jid, j_apke_pk, j_eapke_pk, nr, s_apke_pk, s_fetching_pk, m1) @ #t4
+      & JournalistSession(jss) @ #t4
+      & (All s #x. JournalistSession(s) @ #x ==> (s = jrs) | (s = jss))
+      & (All s #x. SourceSession(s) @ #x ==> (s = srs) | (s = sss))
+      & (not Ex #x. AdversaryActivity() @ #x)"
+
+lemma Agreement_Source:
+  "All j_eapke_pk j_fetching_pk nr s_fetch_pk s_apke_pk m #t.
+        Journalist_Received(j_eapke_pk, j_fetching_pk, nr, s_fetch_pk, s_apke_pk, m) @ #t
+    ==>   (Ex id #x. SourceSubmission(id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, m) @ #x & #x < #t)
+        | (not Ex #x. Source(s_apke_pk) @ #x)
+        | (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x & #x < #t)
+        | (Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x & #x < #t)"
+
+lemma Agreement_Journalist:
+  "All j_apke_pk nr s_apke_pk s_fetch_pk m #t.
+        Source_Received(s_apke_pk, s_fetch_pk, j_apke_pk, nr, m) @ #t
+    ==>   (Ex id j_eapke_pk #x. JournalistSubmission(id, j_apke_pk, j_eapke_pk, nr, s_apke_pk, s_fetch_pk, m) @ #x & #x < #t)
+        | (Ex #x. Reveal_Journalist_APKE(j_apke_pk) @ #x & #x < #t)
+        | (Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x & #x < #t)
+        | (Ex j_sig_pk #x. Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x & #x < #t)
+        | (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t)"
+
+lemma Secrecy_SourceSubmission:
+  "All id s_fetch_pk s_apke_pk j_eapke_pk nr m j_fetching_pk #t.
+        SourceSubmission(id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, m) @ #t
+    ==>   (not Ex #x. K(m) @ #x)
+        | (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t)
+        | (Ex j_sig_pk #x. Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x & #x < #t)
+        | ( ( (Ex #x #y. Fetched(id) @ #x
+                & Reveal_Journalist_Fetching(j_fetching_pk) @ #y & #y < #x)
+            | (Ex #x. SecureDropInstanceReadAccess(nr) @ #x)
+            | (Ex #x. SecureDropInstanceCompromise(nr) @ #x))
+          & (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x))"
+
+lemma Secrecy_JournalistSubmission:
+  "All id j_apke_pk j_eapke_pk nr s_fetching_pk s_apke_pk m #t.
+        JournalistSubmission(id, j_apke_pk, j_eapke_pk, nr, s_apke_pk, s_fetching_pk, m) @ #t
+    ==>   (not Ex #x. K(m) @ #x)
+        | (not Ex #x. Source(s_apke_pk) @ #x)
+        | ( Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x
+            & ( #x < #t
+              | (Ex #x #y. Fetched(id) @ #x
+                  & Reveal_Source_Fetching(s_fetching_pk) @ #y & #y < #x)
+              | (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x & #x < #t)
+              | (Ex #x. SecureDropInstanceReadAccess(nr) @ #x)
+              | (Ex #x. SecureDropInstanceCompromise(nr) @ #x)))"
+
+end

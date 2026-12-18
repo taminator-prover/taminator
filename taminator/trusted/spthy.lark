@@ -1,0 +1,88 @@
+// TRUSTED: part of Taminator's trusted code base.
+// Grammar of Tamarin theories (.spthy), following tamarin-prover's parser
+// (lib/theory/src/Theory/Text/Parser/*.hs). Comments are removed before parsing, and the
+// checks that need the signature or the variables in scope are done in spthy.py.
+
+start: "theory" NAME ("configuration" ":" STRING)? "begin" item* "end"
+
+?item: builtins | functions | equations | rule | restriction | lemma | ignored
+builtins: "builtins" ":" builtin ("," builtin)*
+builtin: NAME ("-" NAME)*
+functions: "functions" ":" fundecl ("," fundecl)*
+fundecl: NAME "/" NUM ATTRS?
+equations: "equations" ATTRS? ":" equation ("," equation)*
+equation: msetterm "=" msetterm
+ignored: ("heuristic" | "options") ":" REST_OF_LINE
+
+// Rules (Rule.hs, Let.hs); fact annotations and rule attributes are ignored
+rule: "rule" modulo? NAME ATTRS? ":" letblock? facts arrow facts
+modulo: "(" "modulo" NAME ")"
+letblock: "let" (literal "=" msetterm)+ "in"
+facts: "[" (fact ("," fact)*)? "]"
+arrow: "-->" | "--[" (fact ("," fact)*)? "]->"
+fact: BANG? NAME "(" (msetterm ("," msetterm)*)? ")" ATTRS?
+
+restriction: ("restriction" | "axiom") NAME ":" QUOTE formula QUOTE
+lemma: "lemma" NAME ATTRS? ":" (ALL_TRACES | EXISTS_TRACE)? QUOTE formula QUOTE
+
+// Terms (Term.hs), from the loosest to the tightest binding operator
+?tupleterm: msetterm | msetterm "," tupleterm -> pair
+?msetterm: xorterm | msetterm ("++" | "+") xorterm -> union
+?xorterm: multterm | xorterm ("⊕" | "XOR") multterm -> xor
+?multterm: expterm | multterm "*" expterm -> mult
+?expterm: term | expterm "^" term -> exp
+?term: "<" tupleterm ">"
+     | "(" msetterm ")"
+     | NAME "(" (msetterm ("," msetterm)*)? ")" -> app
+     | NAME "{" tupleterm "}" term -> curly
+     | NUM (":" NAME)? -> number
+     | literal
+?literal: PUB_CONST -> pub_const
+        | "~" NAME -> fresh_var
+        | "$" NAME -> pub_var
+        | NAME (":" NAME)? -> var
+
+// Trace formulas (Formula.hs). A quantifier's body extends as far to the right as
+// possible; the `_q` levels are those that may end in a quantifier, which keeps the
+// grammar unambiguous.
+?formula: imp_q | imp ("<=>" | "⇔") imp_q -> iff
+?imp_q: disj_q | disj ("==>" | "⇒") imp_q -> imp
+?imp: disj | disj ("==>" | "⇒") imp -> imp
+?disj_q: conj_q | disj ("|" | "∨") conj_q -> or
+?disj: conj | disj ("|" | "∨") conj -> or
+?conj_q: neg_q | conj ("&" | "∧") neg_q -> and
+?conj: neg | conj ("&" | "∧") neg -> and
+?neg_q: fatom_q | ("not" | "¬") fatom_q -> not
+?neg: fatom | ("not" | "¬") fatom -> not
+?fatom_q: fatom
+        | ("All" | "∀") qvar+ "." formula -> forall
+        | ("Ex" | "∃") qvar+ "." formula -> exists
+?fatom: FALSE -> false
+      | TRUE -> true
+      | "(" formula ")"
+      | atom
+?atom: fact_ref "@" tvar -> action
+     | operand "<" operand -> less
+     | operand "=" operand -> equal
+fact_ref: BANG? NAME "(" (msetterm ("," msetterm)*)? ")"
+?operand: msetterm | HASH NAME -> timepoint
+tvar: HASH? NAME
+qvar: HASH NAME | "~" NAME -> fresh_var | "$" NAME -> pub_var | NAME (":" NAME)?
+
+NAME: /[A-Za-z_][A-Za-z0-9_]*(\.[0-9]+)?/        // with an optional index, as in x.1
+NUM: /[0-9]+/
+PUB_CONST: /'[^']*'/
+STRING: /"[^"]*"/
+QUOTE: "\""
+BANG: "!"
+HASH: "#"
+ATTRS: /\[[^\]]*\]/
+ALL_TRACES: /all\s*-\s*traces/
+EXISTS_TRACE: /exists\s*-\s*trace/
+FALSE.2: /F(?![A-Za-z0-9_])(?!\s*\()/ | "⊥"     // not a fact named F
+TRUE.2: /T(?![A-Za-z0-9_])(?!\s*\()/ | "⊤"
+REST_OF_LINE.-1: /[^\s][^\n]*/            // lowest priority: only after heuristic:/options:
+FORMAL.3: /(section|subsection|text)\s*\{\*(.|\n)*?\*\}/
+WS: /\s+/
+%ignore WS
+%ignore FORMAL

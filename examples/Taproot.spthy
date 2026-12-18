@@ -1,0 +1,92 @@
+theory Taproot
+begin
+
+builtins: hashing
+
+functions:
+    sadd/2, sneg/1, szero/0, smul/2, sone/0,
+    padd/2, pneg/1, pzero/0, sm/2, G/0
+
+equations:
+    sadd(x, y) = sadd(y, x),
+    sadd(sadd(x, y), z) = sadd(x, sadd(y, z)),
+    sadd(x, szero) = x,
+    sadd(x, sneg(x)) = szero,
+    smul(x, y) = smul(y, x),
+    smul(smul(x, y), z) = smul(x, smul(y, z)),
+    smul(x, sone) = x,
+    smul(x, sadd(y, z)) = sadd(smul(x, y), smul(x, z)),
+    padd(p, q) = padd(q, p),
+    padd(padd(p, q), r) = padd(p, padd(q, r)),
+    padd(p, pzero) = p,
+    padd(p, pneg(p)) = pzero,
+    sm(sadd(x, y), p) = padd(sm(x, p), sm(y, p)),
+    sm(x, padd(p, q)) = padd(sm(x, p), sm(x, q)),
+    sm(smul(x, y), p) = sm(x, sm(y, p)),
+    sm(sone, p) = p
+
+restriction equality:
+  "All x y #i. Eq(x, y)@#i ==> x = y"
+
+rule Create_output:
+    let
+        P = sm(~x, G)
+        root = h(<'TapLeaf', $script>)
+        Q = padd(P, sm(h(<'TapTweak', P, root>), G))
+    in
+    [ Fr(~x) ]
+  --[ Output(~x, Q, P, root) ]->
+    [ !Wallet(~x, P, root, Q), Out(Q) ]
+
+rule Compromise:
+    [ !Wallet(x, P, root, Q) ]
+  --[ Compromise(x) ]->
+    [ Out(x) ]
+
+rule Key_path_sign:
+    let
+        d = sadd(x, h(<'TapTweak', P, root>))
+        R = sm(~k, G)
+        e = h(<'BIP0340/challenge', R, Q, $m>)
+        s = sadd(~k, smul(e, d))
+    in
+    [ !Wallet(x, P, root, Q), Fr(~k) ]
+  --[ KeySign(x, Q, $m) ]->
+    [ Out(<Q, $m, R, s>) ]
+
+rule Script_path_reveal:
+    [ !Wallet(x, P, root, Q) ]
+  --[ ScriptReveal(x, Q) ]->
+    [ Out(<Q, P, root>) ]
+
+rule Key_path_verify:
+    [ In(<Q, m, R, s>) ]
+  --[ Eq(sm(s, G), padd(R, sm(h(<'BIP0340/challenge', R, Q, m>), Q)))
+    , KeyPathAccept(Q, m) ]->
+    [ ]
+
+rule Script_path_verify:
+    [ In(<Q, P, root>) ]
+  --[ Eq(Q, padd(P, sm(h(<'TapTweak', P, root>), G)))
+    , ScriptPathAccept(Q, root) ]->
+    [ ]
+
+lemma key_path_executable:
+  exists-trace
+  "Ex x Q P root m #i #j. Output(x, Q, P, root)@#i & KeyPathAccept(Q, m)@#j
+   & not (Ex y #k. Compromise(y)@#k)"
+
+lemma script_path_executable:
+  exists-trace
+  "Ex x Q P root #i #j. Output(x, Q, P, root)@#i & ScriptPathAccept(Q, root)@#j
+   & not (Ex y #k. Compromise(y)@#k)"
+
+lemma key_path_unforgeable:
+  "All x Q P root m #i #j. Output(x, Q, P, root)@#i & KeyPathAccept(Q, m)@#j
+   ==> (Ex #k. KeySign(x, Q, m)@#k) | (Ex #k. Compromise(x)@#k)"
+
+lemma script_path_binding:
+  "All x Q P root root2 #i #j. Output(x, Q, P, root)@#i & ScriptPathAccept(Q, root2)@#j
+   ==> root2 = root"
+
+end
