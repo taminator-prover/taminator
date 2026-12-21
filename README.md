@@ -5,7 +5,7 @@
 **Tamarin lemmata, proven in Lean by an LLM.**
 
 Repository for the paper
-[*LLMs are Zero-Shot Cryptographic Protocol Verifiers*](https://zenodo.org/records/25349043).
+[*LLMs are Zero-Shot Cryptographic Protocol Verifiers*](https://zenodo.org/records/25349043). It contains the code and certificates of the experiments in the paper's first version. This is work in progress, and we'll update the repo as the paper is revised.
 
 Taminator takes a security protocol model written for the [Tamarin prover](https://tamarin-prover.com)
 (`.spthy`), translates it into Lean 4 over a deep embedding of Tamarin's formal model, and
